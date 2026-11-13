@@ -1,0 +1,398 @@
+<title>지식 기록 파이프라인</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 한 열 문서. 위에서 흐름 → 단계 → 확인 질문 순서. 질문 카드만 강조한다. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1b2230;
+  --muted: #5b6577;
+  --line: #dde1e8;
+  --accent: #2b59c3;
+  --accent-soft: #e7eefc;
+  --ok: #1f7a4d;
+  --ok-soft: #e3f3ea;
+  --warn: #9a5b00;
+  --warn-soft: #fbf0dc;
+  --code-bg: #eef1f5;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3340;
+    --accent: #7ea2ff; --accent-soft: #1f2a44; --ok: #6fd3a0; --ok-soft: #173326;
+    --warn: #f0b860; --warn-soft: #3a2c14; --code-bg: #232a35; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3340;
+  --accent: #7ea2ff; --accent-soft: #1f2a44; --ok: #6fd3a0; --ok-soft: #173326;
+  --warn: #f0b860; --warn-soft: #3a2c14; --code-bg: #232a35; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.7; margin: 0; }
+.wrap { max-width: 860px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 80px; display: grid; gap: 48px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.35; margin: 0; }
+h1 { font-size: 28px; font-weight: 700; }
+h2 { font-size: 20px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 600; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 65ch; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+header { display: grid; gap: 10px; }
+code { font-family: var(--font-mono); font-size: .88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { margin: 0; }
+section { display: grid; gap: 18px; min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--fg); font-weight: 500; }
+
+/* flow */
+.flow { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.flow pre.mermaid { min-width: 640px; }
+
+/* steps */
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: s; }
+ol.steps > li { counter-increment: s; display: grid; grid-template-columns: 40px 1fr; gap: 14px; padding-block: 18px; border-top: 1px solid var(--line); }
+ol.steps > li:first-child { border-top: 0; }
+ol.steps > li::before { content: counter(s); font-family: var(--font-mono); font-size: 13px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.step-body { display: grid; gap: 8px; min-width: 0; }
+.step-body ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.deps { font-size: 13px; color: var(--muted); }
+.qref { font-family: var(--font-mono); font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+
+/* notes */
+.note { background: var(--warn-soft); border-radius: 8px; padding: 14px 16px; display: grid; gap: 6px; font-size: 14px; }
+.note h3 { color: var(--warn); font-size: 14px; }
+.note ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* questions */
+.progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; }
+.bar { flex: 1 1 200px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .3s; }
+.store-state { font-size: 13px; color: var(--muted); }
+.qs { display: grid; gap: 16px; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.q[data-done="1"] { border-color: var(--ok); }
+.q-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+.q-id { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.q-why { font-size: 13px; color: var(--muted); }
+.chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-weight: 500; }
+.chip[hidden] { display: none !important; }
+.opts { display: grid; gap: 6px; }
+.opt { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; }
+.opt:hover { background: var(--accent-soft); }
+.opt input { margin-top: 5px; accent-color: var(--accent); }
+.opt .l { font-weight: 500; }
+.opt .rec { font-size: 12px; color: var(--accent); margin-left: 6px; }
+.opt .d { display: block; font-size: 13px; color: var(--muted); }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+textarea { width: 100%; min-height: 54px; resize: vertical; font: inherit; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+textarea:focus, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button { font: inherit; font-size: 14px; font-weight: 500; border-radius: 8px; padding: 7px 14px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: var(--surface); }
+button.ghost { background: transparent; color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.saved { font-size: 13px; color: var(--ok); }
+.err { font-size: 13px; color: var(--warn); }
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
+@media (max-width: 520px) {
+  ol.steps > li { grid-template-columns: 1fr; gap: 8px; }
+  h1 { font-size: 24px; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">jongwoon-knowledgement-base · 실행 계획</div>
+    <h1>지식 기록 파이프라인</h1>
+    <p class="lede">Claude에게 한 문의를 윤문한 뒤 지식 저장소에 기록하는 흐름을 만드는 단계입니다. 아래 질문에 답해 주시면 그 답에 맞춰 1단계부터 진행합니다.</p>
+    <div class="meta">
+      <span>작성 <b>2026-11-13</b></span>
+      <span>저장소 <b>bombo-dev/jongwoon-knowledgement-base</b> (private)</span>
+      <span>형식 <b>OKF v0.2</b></span>
+      <span>윤문 <b>byungjunjang/slop-rewrite</b> (b6d3011, 2026-11-08)</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="flow-h">
+    <h2 id="flow-h">완성되면 한 번의 문의는 이렇게 흐릅니다</h2>
+    <div class="flow">
+<pre class="mermaid">
+flowchart LR
+  A[문의와 답변] --> B{기록 대상?}
+  B -- 아니오 --> Z[끝]
+  B -- 예 --> C[기존 주제 검색<br/>index.md · tags]
+  C --> D[초안 작성<br/>scratchpad]
+  D --> E[slop-rewrite 윤문<br/>본문만]
+  E --> F[검수<br/>불변식 · OKF 적합성]
+  F --> G[저장소 반영<br/>주제 파일 · index · log]
+  G --> H[commit · push]
+</pre>
+    </div>
+    <p class="lede">윤문은 저장소 밖(scratchpad)에서 합니다. slop-rewrite는 원본 옆에 <code>.taste.md</code>와 <code>.taste-notes.md</code>를 만듭니다. 이 파일들이 저장소에 들어가면 frontmatter 없는 <code>.md</code>가 되어 OKF 적합 조건을 깨기 때문입니다.</p>
+  </section>
+
+  <section aria-labelledby="steps-h">
+    <h2 id="steps-h">진행 단계</h2>
+    <ol class="steps">
+      <li><div class="step-body">
+        <h3>slop-rewrite를 user scope에 설치</h3>
+        <ul>
+          <li>저장소를 고정 위치에 clone합니다. <span class="qref">Q7</span></li>
+          <li>인수 테스트 <code>python3 -X utf8 .claude/skills/slop-rewrite/tests/run_acceptance.py</code>가 전부 PASS인지 확인합니다. Python 3.13.5는 이미 있습니다.</li>
+          <li><code>~/.claude/skills/slop-rewrite/SKILL.md</code>에 진입 스킬을 둡니다. 본체 경로를 가리키는 짧은 파일이며, 공식 README가 안내하는 방식입니다.</li>
+          <li>함께 쓸 스킬도 같은 방식으로 등록합니다. <span class="qref">Q8</span></li>
+          <li><code>taste/</code>에는 개인 취향이 쌓입니다. 이 폴더는 <code>.gitignore</code>에 들어 있어서 <code>git pull</code>로 업데이트해도 사라지지 않습니다.</li>
+        </ul>
+        <p class="deps">필요한 답: Q7, Q8</p>
+      </div></li>
+      <li><div class="step-body">
+        <h3>저장소 지침(README.md) 보강</h3>
+        <ul>
+          <li><strong>HTML 파일 규칙</strong>: 둘 위치, 주제 파일과 연결하는 법(<code>resource</code> 또는 링크), 파일 이름 규칙을 정합니다. <span class="qref">Q4</span> <span class="qref">Q5</span></li>
+          <li><strong>윤문 규칙</strong>: 본문만 윤문하고 frontmatter·코드 블록·표·<code># Questions</code>의 질문 원문은 그대로 둡니다. 쓸 문체 가이드도 정합니다. <span class="qref">Q6</span></li>
+          <li><strong>윤문 실패 처리</strong>: 검수가 두 번 FAIL하면 초안을 <code>status: draft</code>로 기록하고 <code>log.md</code>에 "윤문 실패"라고 표시합니다.</li>
+          <li><strong>Git 규칙</strong>: 기록마다 누가 commit·push하는지 적습니다. <span class="qref">Q9</span></li>
+        </ul>
+        <p class="deps">필요한 답: Q4, Q5, Q6, Q9</p>
+      </div></li>
+      <li><div class="step-body">
+        <h3>기록 스킬 작성</h3>
+        <ul>
+          <li>위치는 <code>~/.claude/skills/&lt;이름&gt;/SKILL.md</code>입니다. <span class="qref">Q10</span></li>
+          <li>절차는 README의 "기록 절차"를 그대로 따릅니다. 검색 → 초안 → 윤문 → 검수 → 반영 → index·log → commit·push.</li>
+          <li>OKF 적합성 점검(frontmatter, <code>type</code>, 필수 섹션, index 등록)은 작은 스크립트로 기계 검사합니다.</li>
+          <li><code>superpowers:writing-skills</code> 절차로 실제 질문 2~3개를 넣어 스킬이 제대로 발동하고 동작하는지 시험합니다.</li>
+        </ul>
+        <p class="deps">필요한 답: Q10</p>
+      </div></li>
+      <li><div class="step-body">
+        <h3>"앞으로의 모든 문의"에 붙이기</h3>
+        <ul>
+          <li>어떤 문의를 기록할지 정합니다. <span class="qref">Q1</span></li>
+          <li>언제 기록할지 정합니다. <span class="qref">Q2</span></li>
+          <li>Claude Code에서는 <code>~/.claude/CLAUDE.md</code>에 규칙 한 줄을 넣어 스킬을 부르게 합니다. claude.ai 웹·앱 대화까지 넣을지는 <span class="qref">Q3</span>에 따릅니다.</li>
+          <li>CLAUDE.md는 전역 지침이라 바꾸기 전에 문구를 먼저 보여 드리고 확인받습니다.</li>
+        </ul>
+        <p class="deps">필요한 답: Q1, Q2, Q3</p>
+      </div></li>
+      <li><div class="step-body">
+        <h3>첫 기록으로 끝까지 시험</h3>
+        <ul>
+          <li>오늘 대화(OKF가 무엇인지, 기록 단위를 어떻게 정하는지)를 첫 주제 파일로 기록합니다.</li>
+          <li>이 계획 페이지를 첫 HTML 파일로 저장합니다. 단, Q5가 "항상 저장"일 때만 합니다.</li>
+          <li>윤문 전과 후를 나란히 보여 드립니다. 확인하시면 <code>verified</code>를 답니다.</li>
+        </ul>
+      </div></li>
+      <li><div class="step-body">
+        <h3>메모리 갱신</h3>
+        <ul>
+          <li>다음 세션도 같은 규칙을 따르도록 스킬 이름, 설치 경로, 트리거 규칙을 메모리에 남깁니다.</li>
+        </ul>
+      </div></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="risk-h">
+    <div class="note">
+      <h3 id="risk-h">알고 가실 점</h3>
+      <ul>
+        <li>기록마다 윤문 담당 에이전트가 한 번 돌고 검사기가 넷 돌기 때문에, 답변 하나에 시간과 토큰이 더 듭니다.</li>
+        <li>slop-rewrite는 외부 개인 저장소입니다. 커밋을 고정해 두고, 업데이트할 때는 인수 테스트를 다시 돌린 뒤 반영합니다.</li>
+        <li>slop-rewrite의 검사기는 새로 생긴 숫자·인용은 막지만 뜻이 뒤집혔는지는 판정하지 못합니다. 그래서 윤문된 기록도 <code>draft</code>로 두고, 직접 읽고 확인하신 뒤에만 <code>stable</code>로 바꿉니다.</li>
+        <li>지식 저장소는 private이지만, 비밀값과 회사 내부 정보는 기록에서 뺍니다. README 규칙이 이미 그렇게 정해 두었습니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="q-h">
+    <h2 id="q-h">확인이 필요한 질문</h2>
+    <div class="progress">
+      <span id="count">0 / 10 답변</span>
+      <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+      <span class="store-state" id="store-state">저장소 연결 중…</span>
+    </div>
+    <div class="qs" id="qs"></div>
+    <div class="actions">
+      <button class="ghost" id="copy" type="button">답변 요약 복사</button>
+      <span class="store-state" id="copy-state"></span>
+    </div>
+  </section>
+
+  <footer>
+    <p>답을 저장하시면 Claude가 바로 읽을 수 있습니다. 다 고르신 뒤 채팅에 "답변했어요"라고만 알려 주세요.</p>
+    <p>근거: <a href="https://github.com/GoogleCloudPlatform/open-knowledge-format" target="_blank" rel="noopener">OKF SPEC v0.2</a> · <a href="https://github.com/byungjunjang/slop-rewrite" target="_blank" rel="noopener">slop-rewrite README</a></p>
+  </footer>
+</div>
+
+<script>
+const QUESTIONS = [
+  { id: "Q1", title: "어떤 문의를 기록할까요?", why: "4단계 트리거 규칙의 범위", opts: [
+    ["learning", "학습·기술 질문만", "개념, 원리, 비교, 사용법, 트러블슈팅처럼 다시 볼 가치가 있는 문의만 기록합니다. 코드 수정 요청이나 잡일은 뺍니다.", true],
+    ["all", "모든 문의", "모든 질문과 답을 기록합니다. 기록할 가치가 낮은 것도 쌓입니다."],
+    ["explicit", "\"기록해줘\"라고 할 때만", "자동으로는 기록하지 않습니다."] ] },
+  { id: "Q2", title: "언제 기록할까요?", why: "흐름 중단과 기록 누락 사이의 균형", opts: [
+    ["auto", "답변 직후 자동 기록", "답변 끝에 기록하고, 어떤 파일에 기록했는지 한 줄로 알립니다. 원하지 않으면 그때 되돌립니다.", true],
+    ["ask", "기록 전에 매번 확인", "\"기록할까요?\"라고 묻고, 예라고 하시면 기록합니다."],
+    ["batch", "세션 끝에 몰아서", "세션을 마칠 때 그 세션의 문의를 한꺼번에 정리합니다. 세션이 갑자기 끝나면 누락될 수 있습니다."] ] },
+  { id: "Q3", title: "어느 Claude에서 한 문의까지 포함할까요?", why: "claude.ai는 로컬 저장소를 쓸 수 없음", opts: [
+    ["code", "Claude Code만", "로컬 저장소에 바로 쓸 수 있어 지금 바로 구성할 수 있습니다.", true],
+    ["both", "claude.ai 웹·앱도 포함", "claude.ai에서는 로컬 파일에 쓸 수 없습니다. GitHub 커넥터나 별도 수집 단계가 필요하므로 추가 설계를 하겠습니다."] ] },
+  { id: "Q4", title: "요청하신 HTML 파일은 어디에 둘까요?", why: "OKF는 .md만 concept으로 보므로 HTML은 첨부물로 다룸", opts: [
+    ["pages", "pages/ 폴더 + 주제 파일에서 연결", "예: pages/kb-pipeline.html. 관련 주제 파일의 resource나 # Related에서 링크합니다. 평평한 루트를 .md 주제 파일만으로 유지합니다.", true],
+    ["root", "루트에 주제 파일과 같은 이름으로", "예: k8s-cpu-limits.md 옆에 k8s-cpu-limits.html. 짝은 잘 보이지만 루트가 섞입니다."],
+    ["link", "파일은 두지 않고 artifact 링크만", "주제 파일에 claude.ai artifact URL만 남깁니다. 저장소만으로는 HTML을 볼 수 없습니다."] ] },
+  { id: "Q5", title: "HTML을 언제 저장소에 넣을까요?", why: "이 계획 페이지를 첫 HTML로 넣을지도 이 답으로 정함", opts: [
+    ["always", "제가 요청한 HTML은 항상", "요청해서 만든 HTML 페이지를 모두 저장하고 커밋합니다.", true],
+    ["explicit", "저장하라고 할 때만", "기본은 저장하지 않습니다."] ] },
+  { id: "Q6", title: "윤문에 쓸 문체 가이드는?", why: "slop-rewrite는 줄글 가이드를 사용자에게 고르게 함", opts: [
+    ["business", "업무 줄글", "설명·정리 글에 맞는 담백한 문체입니다. 기술 개념 설명에 무난합니다.", true],
+    ["report", "개조식 보고서", "목록 위주로 짧게 끊습니다. Summary는 짧아지지만 원리 설명이 끊길 수 있습니다."],
+    ["toss", "토스 문체", "토스피드 필진의 글로 만든 가이드입니다. 친근하고 쉬운 말투입니다."],
+    ["none", "가이드 없이 원칙·취향만", "AI 티 제거 원칙과 개인 취향만 적용합니다."] ] },
+  { id: "Q7", title: "slop-rewrite 본체를 어디에 둘까요?", why: "진입 스킬이 가리킬 고정 경로", opts: [
+    ["vendor", "~/.claude/vendor/slop-rewrite", "Claude 설정과 함께 관리합니다. skills 폴더와는 분리합니다.", true],
+    ["tools", "~/orca/tools/slop-rewrite", "작업 폴더 쪽에 둡니다."] ] },
+  { id: "Q8", title: "어떤 스킬까지 설치할까요?", why: "slop-rewrite 저장소에는 스킬이 셋 있음", opts: [
+    ["taste", "slop-rewrite + taste-builder", "윤문 결과에 \"내가 쓴다면 이렇게 쓴다\"는 코멘트를 달아 취향 규칙을 쌓을 수 있습니다.", true],
+    ["only", "slop-rewrite만", "윤문만 합니다."],
+    ["all", "셋 다 (+ styleguide-builder)", "내 글 다섯 편 이상으로 나만의 문체 가이드를 만들 수 있습니다. beautifulsoup4·lxml 설치가 필요합니다."] ] },
+  { id: "Q9", title: "기록할 때 Git 작업은 누가 할까요?", why: "전역 CLAUDE.md는 commit·push를 git-master에 맡기도록 정해 둠", opts: [
+    ["direct", "지식 저장소만 예외로 직접 commit·push", "기록 스킬이 main에 바로 커밋하고 push합니다. 빠릅니다. CLAUDE.md의 Git 규칙에 예외 한 줄을 추가합니다.", true],
+    ["gitmaster", "매번 git-master에 위임", "규칙은 그대로 유지합니다. 기록마다 에이전트가 하나 더 돌아 느려집니다."],
+    ["commit", "커밋만 자동, push는 제가", "로컬 커밋까지만 하고 push는 직접 하십니다."] ] },
+  { id: "Q10", title: "기록 스킬 이름은?", why: "/이름 으로 직접 부를 때 씀", opts: [
+    ["kb-record", "kb-record", "지식 저장소(knowledge base)에 기록한다는 뜻입니다.", true],
+    ["til", "til", "Today I Learned. 짧지만 \"오늘\"에 묶인 느낌입니다."],
+    ["okf-note", "okf-note", "형식 이름을 드러냅니다."] ] }
+];
+
+const answers = {};   // id -> {choice, note}
+let db = null;
+
+const qsEl = document.getElementById("qs");
+function el(tag, attrs = {}, kids = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") n.textContent = v; else if (k === "class") n.className = v; else n.setAttribute(k, v);
+  }
+  for (const c of [].concat(kids)) if (c) n.append(c);
+  return n;
+}
+
+for (const q of QUESTIONS) {
+  const card = el("div", { class: "q", id: "card-" + q.id });
+  const chip = el("span", { class: "chip", text: "저장됨" }); chip.hidden = true;
+  card.append(el("div", { class: "q-head" }, [
+    el("span", { class: "q-id", text: q.id }),
+    el("h3", { text: q.title }),
+    chip
+  ]));
+  card.append(el("p", { class: "q-why", text: "왜 묻나요 · " + q.why }));
+  const opts = el("div", { class: "opts", role: "radiogroup", "aria-label": q.title });
+  for (const [val, label, desc, rec] of q.opts) {
+    const inputId = q.id + "-" + val;
+    const input = el("input", { type: "radio", name: q.id, value: val, id: inputId });
+    const lab = el("span", {}, [el("span", { class: "l", text: label })]);
+    if (rec) lab.append(el("span", { class: "rec", text: "권장" }));
+    lab.append(el("span", { class: "d", text: desc }));
+    opts.append(el("label", { class: "opt", for: inputId }, [input, lab]));
+  }
+  card.append(opts);
+  const ta = el("textarea", { id: q.id + "-note", placeholder: "덧붙일 말이나 다른 답 (선택)", "aria-label": q.id + " 메모" });
+  card.append(ta);
+  const btn = el("button", { type: "button", id: q.id + "-save", text: "이 답 저장" });
+  const status = el("span", { class: "saved", id: q.id + "-status" });
+  card.append(el("div", { class: "actions" }, [btn, status]));
+  btn.addEventListener("click", () => save(q.id));
+  qsEl.append(card);
+}
+
+function currentFromForm(id) {
+  const c = document.querySelector('input[name="' + id + '"]:checked');
+  return { choice: c ? c.value : "", note: document.getElementById(id + "-note").value.trim() };
+}
+
+function render() {
+  let done = 0;
+  for (const q of QUESTIONS) {
+    const a = answers[q.id];
+    const card = document.getElementById("card-" + q.id);
+    const has = !!(a && (a.choice || a.note));
+    if (has) done++;
+    card.dataset.done = has ? "1" : "0";
+    card.querySelector(".chip").hidden = !has;
+  }
+  document.getElementById("count").textContent = done + " / " + QUESTIONS.length + " 답변";
+  document.getElementById("bar").style.width = (done / QUESTIONS.length * 100) + "%";
+}
+
+function applyToForm(id, a) {
+  if (!a) return;
+  if (a.choice) {
+    const r = document.getElementById(id + "-" + a.choice);
+    if (r) r.checked = true;
+  }
+  const ta = document.getElementById(id + "-note");
+  if (document.activeElement !== ta) ta.value = a.note || "";
+}
+
+async function save(id) {
+  const v = currentFromForm(id);
+  const status = document.getElementById(id + "-status");
+  if (!v.choice && !v.note) { status.className = "err"; status.textContent = "선택지를 고르거나 메모를 적어 주세요."; return; }
+  answers[id] = v;
+  render();
+  if (!db) { status.className = "err"; status.textContent = "이 화면에서는 저장되지 않습니다. 아래 \"답변 요약 복사\"로 채팅에 붙여 주세요."; return; }
+  const btn = document.getElementById(id + "-save");
+  btn.disabled = true; status.className = "saved"; status.textContent = "저장 중…";
+  try {
+    await db.collection("answers").doc(id).set({ choice: v.choice, note: v.note, updatedAt: new Date().toISOString() });
+    status.textContent = "저장했습니다.";
+  } catch (e) {
+    status.className = "err";
+    status.textContent = "저장하지 못했습니다(" + (e && e.code || "오류") + "). \"답변 요약 복사\"로 채팅에 붙여 주세요.";
+  } finally { btn.disabled = false; }
+}
+
+function summary() {
+  return QUESTIONS.map(q => {
+    const a = answers[q.id] || currentFromForm(q.id);
+    const opt = q.opts.find(o => o[0] === a.choice);
+    return q.id + ". " + q.title + " → " + (opt ? opt[1] : "(미선택)") + (a.note ? " / 메모: " + a.note : "");
+  }).join("\n");
+}
+
+document.getElementById("copy").addEventListener("click", async () => {
+  const s = document.getElementById("copy-state");
+  const text = summary();
+  try { await navigator.clipboard.writeText(text); s.textContent = "복사했습니다."; }
+  catch { s.textContent = "복사하지 못했습니다. 아래 내용을 직접 선택해 복사해 주세요."; const pre = el("pre", { text }); pre.style.whiteSpace = "pre-wrap"; pre.style.fontFamily = "var(--font-mono)"; pre.style.fontSize = "13px"; s.after(pre); }
+});
+
+render();
+
+(async () => {
+  const state = document.getElementById("store-state");
+  const timer = setTimeout(() => { if (!db) state.textContent = "저장소에 연결하지 못했습니다. 답은 복사해서 채팅으로 보내 주세요."; }, 10000);
+  try {
+    db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  } catch { db = null; }
+  clearTimeout(timer);
+  if (!db) { state.textContent = "이 화면에서는 저장되지 않습니다. 답은 복사해서 채팅으로 보내 주세요."; return; }
+  state.textContent = "답이 저장되면 Claude가 읽을 수 있습니다.";
+  db.collection("answers").onSnapshot(snap => {
+    for (const d of snap.docs) {
+      const a = d.data();
+      if (!a) continue;
+      answers[d.id] = { choice: a.choice || "", note: a.note || "" };
+      applyToForm(d.id, answers[d.id]);
+    }
+    render();
+  }, () => { state.textContent = "저장된 답을 불러오지 못했습니다. 새로 고침해 주세요."; });
+})();
+</script>
