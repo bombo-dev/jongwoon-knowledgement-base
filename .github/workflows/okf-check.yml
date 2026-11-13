@@ -29,10 +29,14 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'kb/')
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.head_ref }}
     steps:
       - name: Squash 머지
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
         run: gh pr merge "$PR" --repo "$REPO" --squash
+      # GITHUB_TOKEN으로 머지하면 저장소의 "머지 후 브랜치 자동 삭제"가 동작하지 않아 직접 지운다.
+      - name: 브랜치 삭제
+        run: gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH"
