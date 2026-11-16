@@ -1,0 +1,408 @@
+<title>NodePort 요청 흐름</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+  /* Layout: 한 열 문서. 애니메이션 패널만 폭을 넓게 쓴다. 노드 = 회색 판, 패킷 = 호박색, 활성 = 청록. */
+  :root {
+    --bg: #f3f5f6;
+    --panel: #ffffff;
+    --fg: #15222b;
+    --muted: #5a6872;
+    --line: #cdd5da;
+    --accent: #0a7470;
+    --packet: #b86e00;
+    --node: #e8edf0;
+    --code-bg: #e9eef1;
+    --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f171c; --panel: #162229; --fg: #e4ecef; --muted: #93a4ad; --line: #2c3c45;
+      --accent: #3cc2b9; --packet: #f0a63a; --node: #1d2c34; --code-bg: #1b2a31; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f171c; --panel: #162229; --fg: #e4ecef; --muted: #93a4ad; --line: #2c3c45;
+    --accent: #3cc2b9; --packet: #f0a63a; --node: #1d2c34; --code-bg: #1b2a31; color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-inline: 16px; padding-block: 40px 64px; }
+  .doc { max-width: 760px; }
+  h1 { font-size: 2.1rem; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; letter-spacing: -0.01em; }
+  h2 { font-size: 1.3rem; margin: 48px 0 12px; text-wrap: balance; }
+  .lede { color: var(--muted); margin: 0 0 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+  code, pre { font-family: var(--font-mono); font-size: 0.88em; }
+  :not(pre) > code { background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 16px; border-radius: 6px; overflow-x: auto; line-height: 1.55; margin: 0; }
+  ul, ol { padding-left: 1.3em; margin: 0; display: grid; gap: 4px; }
+  .table-box { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.94rem; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  th { font-size: 0.8rem; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  td code { white-space: nowrap; }
+
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; margin-top: 16px; display: grid; gap: 14px; }
+  .stage-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: baseline; }
+  .stage-head h2 { margin: 0; }
+  .example { font-size: 0.85rem; color: var(--muted); margin: 0; }
+  canvas { width: 100%; height: auto; aspect-ratio: 16 / 9; display: block; max-width: 100%; }
+  .status { margin: 0; font-weight: 600; min-height: 3.4em; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-start; }
+  .controls { display: flex; gap: 8px; }
+  button { font: inherit; font-size: 0.9rem; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, .steps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; counter-reset: s; flex: 1 1 400px; min-width: 0; }
+  .steps li { counter-increment: s; }
+  .steps button { font-size: 0.85rem; padding: 4px 10px; border-radius: 999px; background: transparent; }
+  .steps button::before { content: counter(s) ". "; font-family: var(--font-mono); color: var(--muted); }
+  .steps button[aria-current="step"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+  .steps button[aria-current="step"]::before { color: inherit; }
+
+  .warn { border-left: 3px solid var(--packet); padding: 4px 0 4px 14px; margin: 16px 0 0; }
+  .warn strong { color: var(--packet); }
+</style>
+
+<div class="wrap">
+  <div class="doc">
+    <p class="eyebrow">Kubernetes · Service type</p>
+    <h1>NodePort 요청 흐름</h1>
+    <p class="lede">NodePort는 노드의 포트 하나로 Service를 클러스터 밖에 연다. 이 페이지는 외부 클라이언트의 요청이 Pod에 도착하는 순서를 보여준다.</p>
+
+    <h2 id="terms">용어</h2>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>대상</th><th>정한 이름</th><th>쓰지 않는 이름</th></tr></thead>
+        <tbody>
+          <tr><td>노드의 포트로 Service를 외부에 여는 Service type</td><td>NodePort</td><td>nodeport</td></tr>
+          <tr><td>Pod 묶음에 고정 주소를 주는 K8s 오브젝트</td><td>Service</td><td>Service Object</td></tr>
+          <tr><td>Pod를 실행하는 서버</td><td>노드</td><td>-</td></tr>
+          <tr><td>클러스터 밖에서 요청을 보내는 프로그램</td><td>외부 클라이언트</td><td>-</td></tr>
+          <tr><td>노드마다 실행되며 패킷 규칙을 만드는 컴포넌트</td><td>kube-proxy</td><td>-</td></tr>
+          <tr><td>kube-proxy가 노드에 만드는 iptables 규칙</td><td>kube-proxy 규칙</td><td>-</td></tr>
+          <tr><td>Service가 요청을 보낼 수 있는 Pod 목록</td><td>EndpointSlice</td><td>-</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>핵심</h2>
+    <ul>
+      <li>NodePort는 Service의 type 하나이다.</li>
+      <li>K8s가 NodePort Service마다 ClusterIP도 만든다.</li>
+      <li>kube-proxy가 모든 노드에 같은 nodePort를 연다.</li>
+      <li>외부 클라이언트는 아무 노드의 <code>&lt;노드 IP&gt;:&lt;nodePort&gt;</code>로 Service에 접근한다.</li>
+      <li>kube-proxy 규칙이 요청을 EndpointSlice의 Pod 하나로 보낸다.</li>
+      <li>요청을 받은 노드에 Pod가 없으면, kube-proxy 규칙이 요청을 다른 노드의 Pod로 보낸다.</li>
+    </ul>
+  </div>
+
+  <section class="stage" aria-labelledby="flow-title">
+    <div class="stage-head">
+      <h2 id="flow-title">요청이 Pod에 도착하는 순서</h2>
+      <p class="example">예시 값이다. 실제 값이 아니다. 정책은 <code>externalTrafficPolicy: Cluster</code>이다.</p>
+    </div>
+    <canvas id="stage" aria-describedby="status"></canvas>
+    <p id="status" class="status" aria-live="polite"></p>
+    <div class="row">
+      <div class="controls">
+        <button id="play" type="button">정지</button>
+        <button id="restart" type="button">처음부터 재생</button>
+      </div>
+      <ol class="steps" id="steps" aria-label="단계"></ol>
+    </div>
+  </section>
+
+  <div class="doc">
+    <h2>포트 세 개</h2>
+    <p>NodePort Service의 <code>ports</code> 항목에는 포트 필드가 세 개 있다.</p>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>필드</th><th>포트가 열리는 곳</th><th>예시 값</th><th>설명</th></tr></thead>
+        <tbody>
+          <tr><td><code>nodePort</code></td><td>모든 노드</td><td>30080</td><td>외부 클라이언트가 접근하는 포트이다. 기본 범위는 30000-32767이다. 값을 쓰지 않으면, control plane이 범위 안에서 포트를 고른다.</td></tr>
+          <tr><td><code>port</code></td><td>Service의 ClusterIP</td><td>80</td><td>클러스터 안의 Pod가 접근하는 포트이다.</td></tr>
+          <tr><td><code>targetPort</code></td><td>Pod</td><td>8080</td><td>컨테이너가 listen하는 포트이다. 값을 쓰지 않으면, K8s가 <code>port</code> 값을 쓴다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>클러스터 관리자가 kube-apiserver의 <code>--service-node-port-range</code> 플래그로 nodePort 범위를 바꾼다.</p>
+
+    <h2>NodePort Service를 만드는 절차</h2>
+    <ol>
+      <li>아래 manifest를 <code>nodeport-svc.yaml</code>로 저장하세요.</li>
+      <li><code>kubectl apply -f nodeport-svc.yaml</code>을 실행하세요.</li>
+      <li><code>kubectl get svc web-nodeport</code>를 실행하세요. <code>PORT(S)</code> 열에 <code>80:30080/TCP</code>가 나온다.</li>
+      <li>노드 IP를 모르면, <code>kubectl get nodes -o wide</code>를 실행하세요.</li>
+      <li><code>curl http://&lt;노드 IP&gt;:30080</code>을 실행하세요.</li>
+    </ol>
+    <pre style="margin-top:16px"><code>apiVersion: v1
+kind: Service
+metadata:
+  name: web-nodeport
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+    - protocol: TCP
+      port: 80          # ClusterIP의 포트
+      targetPort: 8080  # Pod의 포트
+      nodePort: 30080   # 모든 노드의 포트</code></pre>
+
+    <h2>externalTrafficPolicy</h2>
+    <p><code>externalTrafficPolicy</code>는 노드가 외부 클라이언트의 요청을 어느 Pod로 보낼지 정한다.</p>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>값</th><th>요청을 받는 Pod</th><th>외부 클라이언트 IP</th><th>단점</th></tr></thead>
+        <tbody>
+          <tr><td><code>Cluster</code> (기본값)</td><td>모든 노드의 Pod</td><td>노드가 SNAT으로 출발지 IP를 노드 IP로 바꾼다. Pod는 외부 클라이언트 IP를 볼 수 없다.</td><td>노드 사이에 hop이 하나 더 생길 수 있다.</td></tr>
+          <tr><td><code>Local</code></td><td>요청을 받은 노드의 Pod</td><td>Pod가 외부 클라이언트 IP를 본다.</td><td>노드에 Pod가 없으면, 그 노드가 요청을 버린다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>NodePort를 고르는 조건</h2>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>조건</th><th>조치</th></tr></thead>
+        <tbody>
+          <tr><td>개발 클러스터나 온프레미스에서 외부 접근이 필요하면</td><td>NodePort를 쓰세요.</td></tr>
+          <tr><td>클라우드에서 고정된 외부 IP 하나가 필요하면</td><td>LoadBalancer를 쓰세요. LoadBalancer Service도 nodePort를 연다.</td></tr>
+          <tr><td>HTTP 호스트나 경로로 요청을 나누면</td><td>Ingress 또는 Gateway API를 쓰세요.</td></tr>
+          <tr><td>클러스터 안에서만 접근하면</td><td>ClusterIP를 쓰세요.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="warn"><strong>경고:</strong> 노드 방화벽에서 30000-32767 범위 전체를 인터넷에 열지 마세요. 모든 NodePort Service가 외부에 노출된다.</p>
+    <p class="warn"><strong>주의:</strong> 외부 클라이언트에 노드 IP 하나만 설정하지 마세요. 그 노드가 중단되면, 요청이 실패한다. 노드 앞에 로드밸런서를 두세요.</p>
+  </div>
+</div>
+
+<script>
+// 용어표의 "정한 이름"을 이 상수에서 읽는다. canvas·상태 문구·단계 목록이 같은 이름을 쓴다.
+const T = {
+  client: '외부 클라이언트', node: '노드', rule: 'kube-proxy 규칙', cluster: 'K8s 클러스터',
+  noPod: 'Pod 없음', dst: '목적지', src: '출발지',
+};
+const ADDR = { client: '203.0.113.5', nodes: ['192.168.0.11', '192.168.0.12', '192.168.0.13'], nodePort: 30080, podA: '10.244.2.7', podB: '10.244.3.9', target: 8080 };
+const STEPS = [
+  { name: '요청 전송', status: `요청 전송. ${T.client}가 ${ADDR.nodes[0]}:${ADDR.nodePort}로 요청을 보낸다.` },
+  { name: 'nodePort 수신', status: `nodePort 수신. ${T.node} 1이 ${ADDR.nodePort} 포트로 요청을 받는다.` },
+  { name: 'Pod 선택', status: `Pod 선택. ${T.rule}이 EndpointSlice에서 Pod A를 고른다.` },
+  { name: 'DNAT', status: `DNAT. ${T.rule}이 ${T.dst}를 ${ADDR.podA}:${ADDR.target}으로 바꾼다.` },
+  { name: 'Pod 전달', status: `Pod 전달. ${T.node} 1이 요청을 ${T.node} 2의 Pod A로 보낸다.` },
+  { name: '응답 반환', status: `응답 반환. Pod A가 ${T.node} 1을 거쳐 ${T.client}에 응답을 보낸다.` },
+];
+const STEP_SEC = 3;
+window.DURATION = STEPS.length * STEP_SEC;
+
+const W = 1280, H = 720;
+const canvas = document.querySelector('#stage');
+const ctx = canvas.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+canvas.width = W * dpr;
+canvas.height = H * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const statusEl = document.querySelector('#status');
+const SANS = '"IBM Plex Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif';
+const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+
+function wrapText(text, x, y, maxWidth, lineHeight) {
+  const units = text.includes(' ') ? text.split(' ') : [...text];
+  const sep = text.includes(' ') ? ' ' : '';
+  let line = '';
+  for (const unit of units) {
+    const next = line ? line + sep + unit : unit;
+    if (ctx.measureText(next).width > maxWidth && line) {
+      ctx.fillText(line, x, y);
+      line = unit;
+      y += lineHeight;
+    } else line = next;
+  }
+  ctx.fillText(line, x, y);
+}
+function rrect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+// 꺾은선 위의 위치. p는 0..1이다.
+function along(pts, p) {
+  const seg = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); total += d; }
+  let dist = p * total;
+  for (let i = 0; i < seg.length; i++) {
+    if (dist <= seg[i]) { const k = seg[i] ? dist / seg[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; }
+    dist -= seg[i];
+  }
+  return pts[pts.length - 1];
+}
+const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+
+// 좌표
+const NODES = [0, 1, 2].map((i) => ({ x: 330 + i * 310, y: 100, w: 280, h: 430 }));
+const C = [230, 440];
+const BADGE = (n) => [n.x, 215];
+const RULE = (n) => [n.x + n.w / 2, 310];
+const POD = (n) => [n.x + n.w / 2, 440];
+const LANE = 505;
+const EXIT = NODES[0].x + NODES[0].w - 14;
+const REST = [EXIT, RULE(NODES[0])[1]]; // 패킷이 kube-proxy 규칙 옆에서 멈추는 위치
+const PA = POD(NODES[1]), PB = POD(NODES[2]), R1 = RULE(NODES[0]), B1 = BADGE(NODES[0]);
+const PATHS = [
+  [C, [B1[0] - 50, C[1]], [B1[0] - 50, B1[1]], B1],
+  [B1, [EXIT, B1[1]], REST],
+  [REST], [REST],
+  [REST, [EXIT, LANE], [PA[0], LANE], PA],
+  [PA, [PA[0], LANE], [EXIT, LANE], REST, [EXIT, B1[1]], B1, [B1[0] - 50, B1[1]], [B1[0] - 50, C[1]], C],
+];
+
+function renderFrame(t) {
+  t = Math.max(0, Math.min(t, window.DURATION - 0.001));
+  const cur = Math.floor(t / STEP_SEC);
+  const raw = (t % STEP_SEC) / STEP_SEC;
+  const p = ease(Math.min(raw / 0.7, 1));
+  const fg = css('--fg'), muted = css('--muted'), line = css('--line'), accent = css('--accent'), packet = css('--packet'), nodeBg = css('--node'), panel = css('--panel');
+
+  ctx.fillStyle = panel; ctx.fillRect(0, 0, W, H);
+
+  // 클러스터 영역
+  ctx.setLineDash([8, 8]); ctx.strokeStyle = line; ctx.lineWidth = 2;
+  rrect(300, 40, 950, 520, 14); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = muted; ctx.font = `600 20px ${SANS}`; ctx.textAlign = 'left';
+  ctx.fillText(T.cluster, 320, 72);
+
+
+  // 외부 클라이언트
+  const clientOn = cur === 0 || cur === 5;
+  ctx.fillStyle = nodeBg; rrect(40, 400, 190, 120, 10); ctx.fill();
+  ctx.strokeStyle = clientOn ? accent : line; ctx.lineWidth = clientOn ? 3 : 2; ctx.stroke();
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.font = `600 22px ${SANS}`;
+  ctx.fillText(T.client, 135, 450);
+  ctx.fillStyle = muted; ctx.font = `400 18px ${MONO}`; ctx.fillText(ADDR.client, 135, 482);
+
+  NODES.forEach((n, i) => {
+    ctx.fillStyle = nodeBg; rrect(n.x, n.y, n.w, n.h, 12); ctx.fill();
+    ctx.strokeStyle = line; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = fg; ctx.font = `700 22px ${SANS}`;
+    ctx.fillText(`${T.node} ${i + 1}`, n.x + 28, n.y + 40);
+    ctx.fillStyle = muted; ctx.font = `400 17px ${MONO}`;
+    ctx.fillText(ADDR.nodes[i], n.x + 28, n.y + 66);
+
+    // nodePort 배지: 모든 노드에 같은 포트가 열린다.
+    const [bx, by] = BADGE(n);
+    const badgeOn = (i === 0 && (cur === 0 || cur === 1 || cur === 5)) || cur === 1;
+    ctx.fillStyle = badgeOn ? accent : panel; rrect(bx - 52, by - 20, 104, 40, 20); ctx.fill();
+    ctx.strokeStyle = badgeOn ? accent : line; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = badgeOn ? panel : fg; ctx.font = `600 18px ${MONO}`; ctx.textAlign = 'center';
+    ctx.fillText(`:${ADDR.nodePort}`, bx, by + 6);
+
+    // kube-proxy 규칙
+    const [rx, ry] = RULE(n);
+    const ruleOn = i === 0 && cur >= 1 && cur <= 3;
+    ctx.fillStyle = panel; rrect(n.x + 24, ry - 26, n.w - 48, 52, 8); ctx.fill();
+    ctx.strokeStyle = ruleOn ? accent : line; ctx.lineWidth = ruleOn ? 3 : 2; ctx.stroke();
+    ctx.fillStyle = ruleOn ? accent : muted; ctx.font = `600 18px ${SANS}`;
+    ctx.fillText(T.rule, rx, ry + 6);
+
+    // Pod
+    const [px, py] = POD(n);
+    if (i === 0) {
+      ctx.setLineDash([6, 6]); ctx.strokeStyle = line; ctx.lineWidth = 2;
+      rrect(px - 90, py - 34, 180, 68, 10); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = muted; ctx.font = `400 18px ${SANS}`; ctx.fillText(T.noPod, px, py + 6);
+    } else {
+      const isA = i === 1;
+      const podOn = isA && ((cur === 2) || cur === 4 || cur === 5);
+      ctx.fillStyle = panel; rrect(px - 90, py - 34, 180, 68, 10); ctx.fill();
+      ctx.strokeStyle = podOn ? accent : line; ctx.lineWidth = podOn ? 3 : 2; ctx.stroke();
+      ctx.fillStyle = fg; ctx.font = `600 19px ${SANS}`; ctx.fillText(isA ? 'Pod A' : 'Pod B', px, py - 4);
+      ctx.fillStyle = muted; ctx.font = `400 15px ${MONO}`;
+      ctx.fillText(`${isA ? ADDR.podA : ADDR.podB}:${ADDR.target}`, px, py + 20);
+    }
+  });
+
+  // 노드 네트워크 lane
+  ctx.strokeStyle = line; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(EXIT, LANE); ctx.lineTo(PB[0], LANE); ctx.stroke();
+
+  // Pod 선택: EndpointSlice의 후보 Pod를 점선으로 잇는다.
+  if (cur === 2) {
+    [[PA, true], [PB, false]].forEach(([pt, chosen]) => {
+      ctx.setLineDash([10, 8]); ctx.lineDashOffset = -raw * 60;
+      ctx.strokeStyle = chosen && raw > 0.45 ? accent : muted; ctx.lineWidth = chosen && raw > 0.45 ? 3 : 2;
+      ctx.beginPath(); ctx.moveTo(EXIT, R1[1]); ctx.lineTo(EXIT, LANE); ctx.lineTo(pt[0], LANE); ctx.lineTo(pt[0], pt[1] + 34); ctx.stroke();
+    });
+    ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  }
+
+  // 패킷
+  const path = PATHS[cur];
+  const [x, y] = along(path, path.length > 1 ? p : 0);
+  ctx.fillStyle = packet; ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
+
+  let tag;
+  if (cur < 3 || (cur === 3 && raw < 0.4)) tag = `${T.dst} ${ADDR.nodes[0]}:${ADDR.nodePort}`;
+  else if (cur < 5) tag = `${T.dst} ${ADDR.podA}:${ADDR.target}`;
+  else tag = `${T.src} ${ADDR.nodes[0]}:${ADDR.nodePort}`;
+  ctx.font = `600 17px ${MONO}`;
+  const tw = ctx.measureText(tag).width + 24;
+  let tx = Math.min(Math.max(x - tw / 2, 10), W - tw - 10), ty = y >= LANE - 5 ? y + 20 : y - 72;
+  const flash = cur === 3 && raw >= 0.4 && raw < 0.75;
+  ctx.fillStyle = flash ? packet : panel; rrect(tx, ty, tw, 34, 6); ctx.fill();
+  ctx.strokeStyle = packet; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = flash ? panel : packet; ctx.textAlign = 'left';
+  ctx.fillText(tag, tx + 12, ty + 23);
+
+  // 단계 번호와 상태 문구 (영상으로 녹화해도 남도록 canvas에도 쓴다)
+  ctx.textAlign = 'left'; ctx.fillStyle = accent; ctx.font = `600 20px ${MONO}`;
+  ctx.fillText(`${cur + 1} / ${STEPS.length}`, 40, 615);
+  ctx.fillStyle = fg; ctx.font = `600 26px ${SANS}`;
+  wrapText(STEPS[cur].status, 40, 655, W - 80, 36);
+
+  if (statusEl.textContent !== STEPS[cur].status) statusEl.textContent = STEPS[cur].status;
+  stepBtns.forEach((b, i) => (i === cur ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current')));
+}
+window.renderFrame = renderFrame;
+
+// 단계 목록: 같은 STEPS 상수에서 만든다.
+const stepsEl = document.querySelector('#steps');
+const stepBtns = STEPS.map((s, i) => {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = s.name;
+  b.onclick = () => seek(i * STEP_SEC + 0.001);
+  li.appendChild(b); stepsEl.appendChild(li);
+  return b;
+});
+
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let playing = !reduce, start = performance.now(), pausedAt = reduce ? STEP_SEC * 0.99 : 0;
+const playBtn = document.querySelector('#play');
+const label = () => (playBtn.textContent = playing ? '정지' : '재생');
+function seek(sec) {
+  pausedAt = sec * 1000;
+  start = performance.now() - pausedAt;
+  if (!playing) renderFrame(reduce ? Math.floor(sec / STEP_SEC) * STEP_SEC + STEP_SEC * 0.99 : sec);
+}
+function frame(now) {
+  if (playing) renderFrame(((now - start) / 1000) % window.DURATION);
+  requestAnimationFrame(frame);
+}
+playBtn.onclick = () => {
+  playing = !playing;
+  if (playing) start = performance.now() - pausedAt; else pausedAt = performance.now() - start;
+  label();
+};
+document.querySelector('#restart').onclick = () => seek(0);
+new MutationObserver(() => { if (!playing) renderFrame(pausedAt / 1000); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+label();
+renderFrame(pausedAt / 1000);
+if (document.fonts) document.fonts.ready.then(() => { if (!playing) renderFrame(pausedAt / 1000); });
+requestAnimationFrame(frame);
+</script>
