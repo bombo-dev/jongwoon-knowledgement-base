@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ClickHouse 동작 원리</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* Layout: 헤더(제목·용어) → 절 8개. 절 3에 canvas 플레이어 2개(파트 병합, 희소 인덱스). 컬럼 파일처럼 세로 띠 색 3개로 컬럼을 구분한다. */
+:root {
+  --bg: #f1f2ee;
+  --surface: #ffffff;
+  --ink: #15181c;
+  --muted: #565d66;
+  --line: #d4d7d0;
+  --faint: #e7e9e3;
+  --code-bg: #f6f7f3;
+  --accent: #b36b00;
+  --c1: #2a78d6;
+  --c2: #1baf7a;
+  --c3: #d9572b;
+  --crit: #c0302a;
+  --font-ui: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111317; --surface: #181b20; --ink: #e8eaec; --muted: #9da4ad; --line: #2d3238; --faint: #20242a; --code-bg: #1c2026;
+    --accent: #f0a63a; --c1: #4c93ec; --c2: #2cc28c; --c3: #f07448; --crit: #ff6b63;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111317; --surface: #181b20; --ink: #e8eaec; --muted: #9da4ad; --line: #2d3238; --faint: #20242a; --code-bg: #1c2026;
+  --accent: #f0a63a; --c1: #4c93ec; --c2: #2cc28c; --c3: #f07448; --crit: #ff6b63;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--font-ui); font-size: 16px; line-height: 1.7;
+  padding: 0 16px;
+}
+main { max-width: 920px; margin: 0 auto; padding-block: 48px 96px; display: flex; flex-direction: column; gap: 56px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+.eyebrow { font-family: var(--font-mono); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.15; margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+h2 { font-size: 26px; line-height: 1.3; margin: 0; text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+h2 .n { font-family: var(--font-mono); font-size: 15px; color: var(--accent); font-weight: 600; }
+h3 { font-size: 19px; margin: 8px 0 0; }
+p { margin: 0; max-width: 68ch; }
+.lede { font-size: 18px; color: var(--muted); }
+section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; max-width: 68ch; }
+code { font-family: var(--font-mono); font-size: .9em; background: var(--faint); padding: 1px 5px; border-radius: 4px; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; overflow-x: auto; font-size: 14px; line-height: 1.6; }
+pre code { background: none; padding: 0; }
+.kw { color: var(--c1); font-weight: 600; }
+.cm { color: var(--muted); }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; letter-spacing: .04em; color: var(--muted); font-weight: 600; background: var(--faint); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+.warn { border-left: 4px solid var(--crit); background: var(--surface); padding: 14px 18px; border-radius: 0 8px 8px 0; max-width: 68ch; }
+.warn strong { color: var(--crit); }
+.player { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.player canvas { width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; display: block; border-radius: 6px; }
+.player .note { font-size: 13px; color: var(--muted); }
+.player .status { font-weight: 600; min-height: 3.4em; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--faint); color: var(--ink); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.summary { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">OLAP · Columnar · MergeTree</div>
+  <h1>ClickHouse 동작 원리</h1>
+  <p class="lede">ClickHouse는 열(column) 단위로 데이터를 저장하는 OLAP DB이다. 이 문서는 ClickHouse가 데이터를 저장하는 방법과 쿼리를 실행하는 방법을 설명한다.</p>
+</header>
+
+<section aria-labelledby="terms">
+  <h2 id="terms">용어</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>대상</th><th>정한 이름</th><th>쓰지 않는 이름</th></tr></thead>
+      <tbody>
+        <tr><td>INSERT 1회가 디스크에 만드는 불변 디렉터리</td><td>파트</td><td>part</td></tr>
+        <tr><td>작은 파트 여러 개를 큰 파트 1개로 합치는 작업</td><td>병합</td><td>merge</td></tr>
+        <tr><td>정렬된 데이터를 8,192행씩 자른 묶음</td><td>granule</td><td>-</td></tr>
+        <tr><td>granule마다 첫 행의 키 값 1개를 기록한 인덱스</td><td>희소 인덱스</td><td>Sparse Primary Index</td></tr>
+        <tr><td><code>ORDER BY</code>로 정하는 정렬 기준</td><td>정렬 키</td><td>PK</td></tr>
+        <tr><td>파트를 다시 쓰는 UPDATE와 DELETE</td><td>mutation</td><td>-</td></tr>
+        <tr><td>같은 데이터를 가진 서버</td><td>레플리카</td><td>-</td></tr>
+        <tr><td>데이터를 나눠 가진 서버 그룹</td><td>샤드</td><td>-</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s1">
+  <h2 id="s1"><span class="n">01</span>OLAP 쿼리의 특징</h2>
+  <pre><code><span class="kw">SELECT</span> toDate(event_time) <span class="kw">AS</span> day, count(), avg(duration)
+<span class="kw">FROM</span> events
+<span class="kw">WHERE</span> event_time &gt;= '2026-11-01' <span class="kw">AND</span> country = 'KR'
+<span class="kw">GROUP BY</span> day;</code></pre>
+  <p>이 쿼리는 OLAP 쿼리의 특징 3가지를 가진다.</p>
+  <ul>
+    <li>쿼리 1개가 수억 행을 읽는다. OLTP 쿼리는 보통 PK로 행 1개를 찾는다.</li>
+    <li>쿼리는 컬럼 몇 개만 읽는다. 위 쿼리는 <code>event_time</code>, <code>country</code>, <code>duration</code>의 3개만 읽는다.</li>
+    <li>데이터를 거의 수정하지 않는다. 애플리케이션이 새 데이터를 계속 추가(append)한다.</li>
+  </ul>
+  <p>ClickHouse의 설계는 이 3가지 특징에 맞춘 것이다.</p>
+</section>
+
+<section aria-labelledby="s2">
+  <h2 id="s2"><span class="n">02</span>컬럼 지향 저장</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>항목</th><th>행 지향 (MySQL InnoDB)</th><th>열 지향 (ClickHouse)</th></tr></thead>
+      <tbody>
+        <tr><td>디스크 배치</td><td>행 1개의 모든 컬럼을 함께 저장한다.</td><td>컬럼마다 파일을 따로 저장한다. 예: <code>event_time.bin</code>, <code>country.bin</code></td></tr>
+        <tr><td>위 쿼리가 읽는 양</td><td>행의 모든 컬럼을 읽는다.</td><td>필요한 컬럼 3개만 읽는다.</td></tr>
+        <tr><td>압축</td><td>타입이 다른 값이 섞여 있다. 압축률이 낮다.</td><td>같은 타입의 비슷한 값이 연속으로 있다. 압축률이 높다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>테이블에 컬럼이 100개 있고 쿼리가 3개만 읽으면, 디스크에서 읽는 양이 약 1/30이 된다. 압축이 읽는 양을 다시 줄인다.</p>
+</section>
+
+<section aria-labelledby="s3">
+  <h2 id="s3"><span class="n">03</span>핵심 엔진: MergeTree</h2>
+  <p>ClickHouse 테이블은 대부분 <code>MergeTree</code> 계열 엔진을 쓴다.</p>
+  <pre><code><span class="kw">CREATE TABLE</span> events (
+    event_time DateTime,
+    country    LowCardinality(String),
+    user_id    UInt64,
+    duration   UInt32
+) <span class="kw">ENGINE</span> = MergeTree
+<span class="kw">PARTITION BY</span> toYYYYMM(event_time)   <span class="cm">-- 월마다 파티션</span>
+<span class="kw">ORDER BY</span> (country, event_time);     <span class="cm">-- 정렬 키</span></code></pre>
+
+  <h3>INSERT와 파트</h3>
+  <ul>
+    <li>INSERT 1회마다 ClickHouse가 디스크에 파트 1개를 만든다.</li>
+    <li>ClickHouse가 파트 안의 데이터를 정렬 키 순서로 정렬한다.</li>
+    <li>ClickHouse가 파트를 컬럼마다 다른 파일로 저장한다.</li>
+    <li>파트는 불변이다. ClickHouse는 기존 데이터를 제자리에서 고치지 않는다. 그래서 쓰기가 빠르다.</li>
+  </ul>
+
+  <h3>백그라운드 병합</h3>
+  <ul>
+    <li>ClickHouse가 백그라운드에서 작은 파트 여러 개를 큰 파트 1개로 병합한다.</li>
+    <li>병합은 merge sort이다. 병합한 파트도 정렬 키 순서를 유지한다.</li>
+    <li>이 구조는 LSM-Tree와 비슷하다.</li>
+  </ul>
+
+  <div class="player" id="p-merge">
+    <canvas aria-describedby="merge-status"></canvas>
+    <p class="note">예시 값이다. 실제 값이 아니다.</p>
+    <p class="status" id="merge-status" aria-live="polite"></p>
+    <div class="controls">
+      <button type="button" id="merge-play">정지</button>
+      <button type="button" id="merge-restart">처음부터 재생</button>
+    </div>
+  </div>
+
+  <div class="warn">
+    <p><strong>경고:</strong> 행을 1개씩 자주 INSERT하지 마세요. 파트가 병합보다 빠르게 늘어나면, ClickHouse가 <code>Too many parts</code> 에러를 낸다.</p>
+  </div>
+  <ul>
+    <li>INSERT 1회에 많은 행을 묶어서 넣으세요.</li>
+    <li>애플리케이션이 행을 묶을 수 없으면, <code>async_insert</code> 설정을 켜세요.</li>
+  </ul>
+
+  <h3>희소 인덱스</h3>
+  <ul>
+    <li>ClickHouse는 B-Tree처럼 모든 행을 인덱스에 기록하지 않는다.</li>
+    <li>ClickHouse가 정렬된 데이터를 8,192행씩 granule로 자른다.</li>
+    <li>희소 인덱스는 granule마다 첫 행의 정렬 키 값 1개만 기록한다.</li>
+    <li>행이 10억 개이면, 희소 인덱스의 항목은 약 12만 개이다. 그래서 희소 인덱스 전체가 메모리에 들어간다.</li>
+    <li>쿼리를 실행하면, ClickHouse가 희소 인덱스를 이진 탐색해서 조건에 맞을 수 있는 granule만 읽는다.</li>
+  </ul>
+
+  <div class="player" id="p-index">
+    <canvas aria-describedby="index-status"></canvas>
+    <p class="note">예시 값이다. 실제 값이 아니다.</p>
+    <p class="status" id="index-status" aria-live="polite"></p>
+    <div class="controls">
+      <button type="button" id="index-play">정지</button>
+      <button type="button" id="index-restart">처음부터 재생</button>
+    </div>
+  </div>
+
+  <p>정렬 키가 읽는 granule 수를 정한다. 그래서 정렬 키 설계가 성능의 대부분을 정한다.</p>
+  <ul>
+    <li>쿼리가 자주 거르는 컬럼을 정렬 키 앞에 두세요.</li>
+    <li>카디널리티가 낮은 컬럼을 정렬 키 앞에 두세요.</li>
+    <li>정렬 키는 유일성을 보장하지 않는다. 중복 행이 들어갈 수 있다.</li>
+  </ul>
+
+  <h3>파티션</h3>
+  <ul>
+    <li><code>PARTITION BY toYYYYMM(event_time)</code>이면, ClickHouse가 월마다 파트를 따로 관리한다.</li>
+    <li>오래된 월의 데이터를 지우려면, <code>ALTER TABLE events DROP PARTITION</code>을 실행하세요. ClickHouse가 파티션을 즉시 지운다.</li>
+    <li>쿼리 조건에 맞지 않는 파티션이면, ClickHouse가 그 파티션을 읽지 않는다.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="s4">
+  <h2 id="s4"><span class="n">04</span>실행 엔진: 벡터화와 병렬 처리</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>방법</th><th>동작</th></tr></thead>
+      <tbody>
+        <tr><td>벡터화 실행</td><td>ClickHouse는 행을 1개씩 처리하지 않는다. ClickHouse가 컬럼 값 수천 개를 담은 블록 단위로 연산한다. 이 방법은 CPU의 SIMD 명령어와 캐시를 잘 쓴다.</td></tr>
+        <tr><td>멀티코어 병렬</td><td>ClickHouse가 granule 범위를 스레드마다 나눈다. 스레드마다 부분 집계를 한다. 마지막에 ClickHouse가 부분 결과를 합친다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>쿼리 1개가 서버의 CPU 코어를 모두 쓸 수 있다. 그래서 ClickHouse는 동시 쿼리 수천 개를 처리하는 용도에 맞지 않는다.</p>
+</section>
+
+<section aria-labelledby="s5">
+  <h2 id="s5"><span class="n">05</span>확장: 복제와 샤딩</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>구분</th><th>동작</th></tr></thead>
+      <tbody>
+        <tr><td>복제</td><td><code>ReplicatedMergeTree</code>가 ClickHouse Keeper로 파트 목록을 맞춘다. 레플리카가 다른 레플리카에서 파트를 받는다. ClickHouse Keeper는 ZooKeeper를 대체한다.</td></tr>
+        <tr><td>샤딩</td><td><code>Distributed</code> 테이블이 쿼리를 각 샤드로 보낸다(scatter). <code>Distributed</code> 테이블이 샤드의 부분 결과를 모은다(gather).</td></tr>
+        <tr><td>ClickHouse Cloud</td><td><code>SharedMergeTree</code>가 데이터를 S3에 저장한다. 운영자는 컴퓨팅 노드만 늘린다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s6">
+  <h2 id="s6"><span class="n">06</span>자주 쓰는 기능</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>기능</th><th>동작</th><th>주의</th></tr></thead>
+      <tbody>
+        <tr><td>Materialized View</td><td>INSERT가 들어오면, Materialized View가 데이터를 집계해서 다른 테이블에 쓴다. <code>SummingMergeTree</code>나 <code>AggregatingMergeTree</code>와 함께 쓰면, 실시간 롤업 테이블이 된다.</td><td>Materialized View는 INSERT 이후의 데이터만 집계한다.</td></tr>
+        <tr><td>ReplacingMergeTree</td><td>병합할 때, ClickHouse가 정렬 키가 같은 행 중 1개만 남긴다.</td><td>병합 전에는 중복 행이 보인다. 즉시 정확한 결과가 필요하면, 쿼리에 <code>FINAL</code>을 붙이세요.</td></tr>
+        <tr><td>CollapsingMergeTree</td><td>병합할 때, ClickHouse가 <code>sign</code> 값이 +1인 행과 −1인 행을 상쇄한다.</td><td>병합 전에는 상쇄하지 않은 행이 보인다.</td></tr>
+        <tr><td>Data Skipping Index</td><td>정렬 키가 아닌 컬럼에 granule마다 min/max 값이나 bloom filter를 기록한다. ClickHouse가 조건에 맞지 않는 granule을 건너뛴다.</td><td>정렬 키를 대체하지 않는다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s7">
+  <h2 id="s7"><span class="n">07</span>약점: OLTP DB와 다른 점</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>항목</th><th>동작</th><th>권장</th></tr></thead>
+      <tbody>
+        <tr><td>UPDATE / DELETE</td><td><code>ALTER TABLE ... UPDATE</code>는 mutation이다. ClickHouse가 해당 파트를 다시 쓴다. Lightweight DELETE도 있지만, 비용이 작지 않다.</td><td>자주 수정하는 데이터는 OLTP DB에 두세요.</td></tr>
+        <tr><td>트랜잭션</td><td>ClickHouse는 여러 문장을 묶는 ACID 트랜잭션을 기본으로 지원하지 않는다.</td><td>트랜잭션이 필요한 데이터는 OLTP DB에 두세요.</td></tr>
+        <tr><td>단건 조회</td><td>행 1개를 찾아도, ClickHouse가 granule 1개(8,192행)를 읽는다.</td><td>PK로 행 1개를 자주 찾으면, OLTP DB나 캐시를 쓰세요.</td></tr>
+        <tr><td>JOIN</td><td>기본 JOIN은 오른쪽 테이블을 메모리의 해시 테이블로 올린다. 큰 테이블끼리 JOIN하면 메모리를 많이 쓴다.</td><td>비정규화한 넓은 테이블을 쓰세요.</td></tr>
+        <tr><td>높은 동시성</td><td>쿼리 1개가 CPU 코어를 많이 쓴다.</td><td>쿼리 수가 많으면, 사전 집계 테이블을 검토하세요.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s8">
+  <h2 id="s8"><span class="n">08</span>요약</h2>
+  <div class="summary">
+    <p>ClickHouse는 다음 순서로 빠른 집계를 만든다.</p>
+    <ol>
+      <li>ClickHouse가 정렬된 불변 파트를 컬럼마다 압축해서 저장한다(MergeTree).</li>
+      <li>ClickHouse가 희소 인덱스로 읽을 granule 수를 줄인다.</li>
+      <li>ClickHouse가 남은 데이터를 벡터화 실행과 병렬 처리로 집계한다.</li>
+    </ol>
+    <p>대신 ClickHouse는 잦은 수정, 단건 조회, 트랜잭션에 맞지 않는다.</p>
+  </div>
+  <h3>일반적인 구성</h3>
+  <ol>
+    <li>애플리케이션이 OLTP DB(MySQL, PostgreSQL)에 데이터를 쓴다.</li>
+    <li>Kafka나 CDC가 변경 이벤트를 ClickHouse로 보낸다.</li>
+    <li>ClickHouse가 대시보드, 로그, 지표의 분석 쿼리를 처리한다.</li>
+  </ol>
+</section>
+
+</main>
+
+<script>
+const W = 1280, H = 720;
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const FONT_UI = '"IBM Plex Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif';
+const FONT_MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+
+// 용어표의 "정한 이름"을 이 상수에서 읽는다. canvas와 상태 문구가 같은 이름을 쓴다.
+const T = { part: '파트', merge: '병합', granule: 'granule', index: '희소 인덱스' };
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const units = text.split(' ');
+  let line = '';
+  for (const unit of units) {
+    const next = line ? line + ' ' + unit : unit;
+    if (ctx.measureText(next).width > maxWidth && line) {
+      ctx.fillText(line, x, y);
+      line = unit;
+      y += lineHeight;
+    } else {
+      line = next;
+    }
+  }
+  ctx.fillText(line, x, y);
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawSteps(ctx, steps, current) {
+  ctx.font = `600 22px ${FONT_UI}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  let x = 40;
+  steps.forEach((s, i) => {
+    const label = `${i + 1}. ${s.name}`;
+    const w = ctx.measureText(label).width + 28;
+    ctx.fillStyle = i === current ? css('--accent') : css('--faint');
+    roundRect(ctx, x, 24, w, 40, 20);
+    ctx.fill();
+    ctx.fillStyle = i === current ? css('--surface') : css('--muted');
+    ctx.fillText(label, x + 14, 45);
+    x += w + 10;
+  });
+  ctx.textBaseline = 'alphabetic';
+}
+
+function drawStatus(ctx, text) {
+  ctx.fillStyle = css('--ink');
+  ctx.font = `600 28px ${FONT_UI}`;
+  ctx.textAlign = 'center';
+  wrapText(ctx, text, W / 2, H - 80, W - 120, 38);
+}
+
+function makePlayer({ root, statusEl, playBtn, restartBtn, steps, stepSec, draw }) {
+  const canvas = root.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const duration = steps.length * stepSec;
+
+  // t초의 화면을 그린다. t 외의 상태를 쓰지 않는다.
+  function renderFrame(t) {
+    t = Math.max(0, Math.min(t, duration - 0.001));
+    const current = Math.min(Math.floor(t / stepSec), steps.length - 1);
+    const p = Math.min((t - current * stepSec) / (stepSec * 0.6), 1);
+    ctx.fillStyle = css('--surface');
+    ctx.fillRect(0, 0, W, H);
+    drawSteps(ctx, steps, current);
+    draw(ctx, current, p);
+    drawStatus(ctx, steps[current].status);
+    statusEl.textContent = steps[current].status;
+  }
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let playing = !reduce, start = performance.now(), pausedAt = 0;
+  playBtn.textContent = playing ? '정지' : '재생';
+  function frame(now) {
+    if (playing) renderFrame(((now - start) / 1000) % duration);
+    requestAnimationFrame(frame);
+  }
+  playBtn.onclick = () => {
+    playing = !playing;
+    if (playing) start = performance.now() - pausedAt; else pausedAt = performance.now() - start;
+    playBtn.textContent = playing ? '정지' : '재생';
+  };
+  restartBtn.onclick = () => {
+    start = performance.now(); pausedAt = 0;
+    if (!playing) renderFrame(0);
+  };
+  renderFrame(0);
+  requestAnimationFrame(frame);
+  return { renderFrame, duration };
+}
+
+/* ---------- 플레이어 1: INSERT, 파트, 병합 ---------- */
+const MERGE_STEPS = [
+  { name: 'INSERT 1', status: `${T.part} 1 생성. 애플리케이션이 1,000행을 INSERT한다. ClickHouse가 정렬된 ${T.part} 1을 디스크에 쓴다.` },
+  { name: 'INSERT 2', status: `${T.part} 2 생성. 애플리케이션이 1,000행을 INSERT한다. ClickHouse가 ${T.part} 2를 따로 쓴다.` },
+  { name: 'INSERT 3', status: `${T.part} 3 생성. ClickHouse가 기존 ${T.part}를 고치지 않는다. ClickHouse가 ${T.part} 3을 새로 쓴다.` },
+  { name: T.merge, status: `${T.merge} 진행. ClickHouse가 백그라운드에서 ${T.part} 3개를 merge sort로 합친다.` },
+  { name: `${T.merge} 완료`, status: `${T.merge} 완료. 정렬된 ${T.part} 1개(3,000행)가 남는다. ClickHouse가 이전 ${T.part} 3개를 지운다.` },
+];
+const COLS = ['--c1', '--c2', '--c3', '--muted'];
+const COL_NAMES = ['event_time', 'country', 'user_id', 'duration'];
+
+function drawPart(ctx, x, y, w, h, label, alpha) {
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = css('--bg');
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = css('--line');
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const pad = 14, gap = 8;
+  const cw = (w - pad * 2 - gap * 3) / 4;
+  COLS.forEach((c, i) => {
+    ctx.fillStyle = css(c);
+    roundRect(ctx, x + pad + i * (cw + gap), y + 48, cw, h - 64, 4);
+    ctx.fill();
+  });
+  ctx.fillStyle = css('--ink');
+  ctx.font = `600 22px ${FONT_UI}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(label, x + w / 2, y + 32);
+  ctx.globalAlpha = 1;
+}
+
+function drawMerge(ctx, current, p) {
+  const ease = p * p * (3 - 2 * p);
+  // 애플리케이션 상자
+  ctx.fillStyle = css('--faint');
+  roundRect(ctx, 520, 96, 240, 52, 10);
+  ctx.fill();
+  ctx.fillStyle = css('--ink');
+  ctx.font = `600 22px ${FONT_UI}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('애플리케이션', 640, 130);
+
+  // 컬럼 범례
+  ctx.font = `400 18px ${FONT_MONO}`;
+  ctx.textAlign = 'left';
+  // 컬럼 범례: 2열 2줄
+  COL_NAMES.forEach((n, i) => {
+    const lx = 40 + (i % 2) * 170, ly = 104 + Math.floor(i / 2) * 32;
+    ctx.fillStyle = css(COLS[i]);
+    ctx.fillRect(lx, ly, 16, 16);
+    ctx.fillStyle = css('--muted');
+    ctx.fillText(n, lx + 24, ly + 15);
+  });
+  const baseY = 230, ph = 240, pw = 240;
+  const xs = [160, 520, 880];
+
+  if (current <= 2) {
+    for (let i = 0; i <= current; i++) {
+      const isNew = i === current;
+      const a = isNew ? ease : 1;
+      const yy = isNew ? baseY - 40 * (1 - ease) : baseY;
+      drawPart(ctx, xs[i], yy, pw, ph, `${T.part} ${i + 1} · 1,000행`, a);
+    }
+    // INSERT 화살표
+    const tx = xs[current] + pw / 2;
+    ctx.strokeStyle = css('--accent');
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 1 - ease * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(640, 150);
+    ctx.lineTo(tx, baseY - 6);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else if (current === 3) {
+    const mx = 340, mw = 600;
+    xs.forEach((x, i) => {
+      const cx = x + (mx + mw / 2 - pw / 2 - x) * ease;
+      drawPart(ctx, cx, baseY, pw, ph, ease < 0.2 ? `${T.part} ${i + 1} · 1,000행` : '', 1 - ease * 0.85);
+    });
+    drawPart(ctx, mx, baseY, mw, ph, `${T.merge} 중`, ease * 0.9);
+  } else {
+    drawPart(ctx, 340, baseY, 600, ph, `${T.part} 1_3 · 3,000행 · 정렬 유지`, 1);
+  }
+}
+
+/* ---------- 플레이어 2: 희소 인덱스로 granule 고르기 ---------- */
+const INDEX_STEPS = [
+  { name: '쿼리 시작', status: `쿼리 시작. 쿼리 조건은 country = 'KR' AND event_time >= 11-01이다.` },
+  { name: '인덱스 탐색', status: `인덱스 탐색. ClickHouse가 메모리의 ${T.index}를 이진 탐색한다.` },
+  { name: `${T.granule} 선택`, status: `${T.granule} 선택. ClickHouse가 조건에 맞을 수 있는 ${T.granule} 4개를 고른다. 나머지 ${T.granule}은 읽지 않는다.` },
+  { name: '컬럼 읽기', status: `컬럼 읽기. ClickHouse가 고른 ${T.granule}에서 쿼리에 필요한 컬럼 3개만 읽는다.` },
+  { name: '병렬 집계', status: `병렬 집계. 스레드 4개가 ${T.granule}을 1개씩 집계한다. ClickHouse가 부분 결과를 합친다.` },
+];
+const MARKS = ['AU 11-03', 'JP 11-01', 'KR 10-20', 'KR 11-02', 'KR 11-10', 'KR 11-18', 'US 11-01', 'US 11-09'];
+const SELECTED = [2, 3, 4, 5];
+const READ_COLS = ['event_time', 'country', 'user_id', 'url', 'device', 'duration'];
+const NEEDED = new Set(['event_time', 'country', 'duration']);
+
+function drawIndex(ctx, current, p) {
+  const x0 = 210, cw = 128, gap = 4;
+  const cellX = (i) => x0 + i * cw;
+  const ease = p * p * (3 - 2 * p);
+
+  ctx.textAlign = 'left';
+  ctx.font = `400 20px ${FONT_MONO}`;
+  ctx.fillStyle = css('--muted');
+  ctx.fillText("WHERE country = 'KR' AND event_time >= '2026-11-01'", 40, 110);
+
+  // 행 이름
+  ctx.font = `600 18px ${FONT_UI}`;
+  ctx.fillStyle = css('--muted');
+  ctx.fillText(T.index, 40, 168);
+  ctx.fillText('(메모리)', 40, 190);
+  ctx.fillText(`${T.granule}`, 40, 244);
+  ctx.fillText('(8,192행)', 40, 266);
+
+  // 이진 탐색 포인터 순서
+  const probe = [3, 1, 2];
+  const probeIdx = current === 1 ? Math.min(Math.floor(p * 3), 2) : -1;
+
+  MARKS.forEach((m, i) => {
+    const sel = current >= 2 && SELECTED.includes(i);
+    const probing = current === 1 && probe.slice(0, probeIdx + 1).includes(i);
+    // 인덱스 칸
+    ctx.fillStyle = sel ? css('--accent') : probing ? css('--c1') : css('--faint');
+    roundRect(ctx, cellX(i) + gap, 148, cw - gap * 2, 48, 6);
+    ctx.fill();
+    ctx.fillStyle = sel || probing ? css('--surface') : css('--ink');
+    ctx.font = `600 19px ${FONT_MONO}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(m, cellX(i) + cw / 2, 179);
+    // granule 칸
+    const dim = current >= 2 && !sel;
+    ctx.globalAlpha = dim ? 0.3 : 1;
+    ctx.fillStyle = sel ? css('--accent') : css('--line');
+    roundRect(ctx, cellX(i) + gap, 224, cw - gap * 2, 44, 6);
+    ctx.fill();
+    ctx.fillStyle = sel ? css('--surface') : css('--ink');
+    ctx.font = `400 17px ${FONT_MONO}`;
+    ctx.fillText(`#${i}`, cellX(i) + cw / 2, 252);
+    ctx.globalAlpha = 1;
+  });
+
+  // 컬럼 파일 격자
+  if (current >= 3) {
+    READ_COLS.forEach((c, r) => {
+      const y = 296 + r * 34;
+      const need = NEEDED.has(c);
+      ctx.textAlign = 'left';
+      ctx.font = `400 17px ${FONT_MONO}`;
+      ctx.fillStyle = need ? css('--ink') : css('--muted');
+      ctx.globalAlpha = need ? 1 : 0.5;
+      ctx.fillText(c, 40, y + 21);
+      MARKS.forEach((_, i) => {
+        const hit = need && SELECTED.includes(i);
+        const a = hit ? (current === 3 ? ease : 1) : 0;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = css('--faint');
+        ctx.fillRect(cellX(i) + gap, y, cw - gap * 2, 28);
+        if (a > 0) {
+          ctx.globalAlpha = a;
+          ctx.fillStyle = css(c === 'event_time' ? '--c1' : c === 'country' ? '--c2' : '--c3');
+          ctx.fillRect(cellX(i) + gap, y, cw - gap * 2, 28);
+        }
+      });
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // 부분 집계와 결과
+  if (current === 4) {
+    const y = 510;
+    SELECTED.forEach((i, k) => {
+      ctx.globalAlpha = ease;
+      ctx.fillStyle = css('--ink');
+      roundRect(ctx, cellX(i) + gap + 8, y, cw - gap * 2 - 16, 36, 6);
+      ctx.fill();
+      ctx.fillStyle = css('--surface');
+      ctx.font = `600 16px ${FONT_UI}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`스레드 ${k + 1}`, cellX(i) + cw / 2, y + 24);
+    });
+    ctx.strokeStyle = css('--accent');
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cellX(5) + cw - 8, y + 18);
+    ctx.lineTo(cellX(6) + 20, y + 18);
+    ctx.stroke();
+    ctx.fillStyle = css('--accent');
+    roundRect(ctx, cellX(6) + 24, y - 4, cw * 2 - 32, 44, 8);
+    ctx.fill();
+    ctx.fillStyle = css('--surface');
+    ctx.font = `600 18px ${FONT_UI}`;
+    ctx.fillText('결과 합치기', cellX(7), y + 25);
+    ctx.globalAlpha = 1;
+  }
+}
+
+const mergePlayer = makePlayer({
+  root: document.querySelector('#p-merge'),
+  statusEl: document.querySelector('#merge-status'),
+  playBtn: document.querySelector('#merge-play'),
+  restartBtn: document.querySelector('#merge-restart'),
+  steps: MERGE_STEPS, stepSec: 3, draw: drawMerge,
+});
+makePlayer({
+  root: document.querySelector('#p-index'),
+  statusEl: document.querySelector('#index-status'),
+  playBtn: document.querySelector('#index-play'),
+  restartBtn: document.querySelector('#index-restart'),
+  steps: INDEX_STEPS, stepSec: 3, draw: drawIndex,
+});
+window.renderFrame = mergePlayer.renderFrame;
+window.DURATION = mergePlayer.duration;
+</script>
+</body>
+</html>
