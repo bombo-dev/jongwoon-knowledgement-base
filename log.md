@@ -1,5 +1,10 @@
 # Update Log
 
+## 2026-11-17
+* **Creation**: [ClickHouse 동작 원리와 MergeTree](/clickhouse-mergetree.md) — "ClickHouse는 무엇이고 어떻게 동작하나요?" 외 후속 질문 1개(STE로 HTML 정리). STE 애니메이션 페이지를 `pages/clickhouse-mergetree.html`로 넣었다.
+* **Creation**: [행 지향·열 지향·wide-column 저장 방식](/db-row-vs-column-storage.md) — "Mysql의 행지향과 nosql의 열지향의 저장과 읽기 방식 그리고 그렇게 처리할 수 있는 이유를 시각적으로 보여주세요." 인터랙티브 페이지를 `pages/db-row-vs-column-storage.html`로 넣었다.
+* **Creation**: [MySQL 보조 인덱스와 Cassandra 파티션 키](/db-secondary-index-vs-partition-key.md) — "행지향에서 인덱스 건거랑 카산드라에 파티션한거랑 차이가 있어요?" 비교 패널은 위 페이지에 추가했다.
+
 ## 2026-11-16
 * **Creation**: [Kubernetes NodePort Service의 요청 흐름](/k8s-service-nodeport.md) — "K8s의 Service Object 중에서 nodeport에 대해서 설명해주세요" 외 후속 질문 2개(노드 선택 주체, 다른 노드 Pod로 가는 hop). STE100 애니메이션 페이지를 `pages/k8s-service-nodeport.html`로 넣었다.
 
