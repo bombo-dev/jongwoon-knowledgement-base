@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Netty EventLoop와 채널</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* Layout: 헤더(제목·용어) → 판정 → 채널 배정 canvas 플레이어 → 구조 비교(SVG·표) → 채널 규칙 → 코드 → 확인 문제 → Spring 연결. EventLoop마다 고정 색을 주고, 채널은 자기 EventLoop의 색을 따른다. */
+:root {
+  --bg: #f1f2f5;
+  --surface: #ffffff;
+  --ink: #141821;
+  --muted: #566074;
+  --line: #d4d9e2;
+  --code-bg: #f5f6f9;
+  --accent: #2d5bd3;
+  --l1: #2d5bd3;
+  --l2: #b3620f;
+  --l3: #18877a;
+  --ok: #1f9a68;
+  --err: #cf3b35;
+  --on-state: #ffffff;
+  --font-ui: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1218; --surface: #171b23; --ink: #e7eaf0; --muted: #9aa4b5; --line: #2c333f; --code-bg: #12161d;
+    --accent: #7ea2ff; --l1: #7ea2ff; --l2: #f0a14a; --l3: #45c7b4; --ok: #3fbf8a; --err: #ff6f69; --on-state: #0f1218;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1218; --surface: #171b23; --ink: #e7eaf0; --muted: #9aa4b5; --line: #2c333f; --code-bg: #12161d;
+  --accent: #7ea2ff; --l1: #7ea2ff; --l2: #f0a14a; --l3: #45c7b4; --ok: #3fbf8a; --err: #ff6f69; --on-state: #0f1218;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 16px; line-height: 1.7; }
+.wrap { max-width: 1040px; margin: 0 auto; padding-inline: 20px; padding-block: 0 64px; display: grid; gap: 48px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.3; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 44px); letter-spacing: -.01em; }
+h2 { font-size: 24px; }
+h3 { font-size: 17px; }
+p { margin: 0; }
+code, pre { font-family: var(--font-mono); }
+code { font-size: .9em; background: var(--code-bg); border: 1px solid var(--line); padding: 0 .3em; border-radius: 4px; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.6; margin: 0; }
+pre code { background: none; border: 0; padding: 0; }
+section { display: grid; gap: 16px; min-width: 0; }
+.prose { display: grid; gap: 12px; max-width: 70ch; min-width: 0; }
+.prose ul, .prose ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.lead { color: var(--muted); font-size: 18px; max-width: 62ch; }
+.top { padding-block: 44px 0; display: grid; gap: 16px; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--code-bg); }
+td code { white-space: nowrap; }
+
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.card .tag { font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
+.card ul { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+.oneline { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; font-size: 18px; font-weight: 600; max-width: 62ch; }
+
+.player { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; }
+canvas { width: 100%; max-width: 100%; height: auto; aspect-ratio: 16/9; display: block; border-radius: 6px; }
+#status { min-height: 3.4em; font-size: 15px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--code-bg); color: var(--ink); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--on-state); border-color: var(--accent); }
+.steps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.steps button { font-size: 13px; padding: 3px 10px; }
+.steps button[aria-current="step"] { background: var(--accent); color: var(--on-state); border-color: var(--accent); }
+
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-x: auto; }
+.diagram svg { display: block; width: 100%; min-width: 640px; height: auto; }
+.d-box { fill: var(--code-bg); stroke: var(--line); stroke-width: 2; }
+.d-loop { fill: var(--code-bg); stroke: var(--accent); stroke-width: 2.5; }
+.d-worker { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
+.d-text { fill: var(--ink); font-family: var(--font-ui); font-size: 15px; }
+.d-mono { fill: var(--ink); font-family: var(--font-mono); font-size: 13px; }
+.d-muted { fill: var(--muted); font-family: var(--font-ui); font-size: 13px; }
+.d-title { fill: var(--ink); font-family: var(--font-ui); font-size: 17px; font-weight: 700; }
+.d-arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.d-head { fill: var(--muted); }
+.d-ch1 { fill: var(--l1); } .d-ch2 { fill: var(--l2); } .d-ch3 { fill: var(--l3); }
+.d-chtext { fill: var(--on-state); font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
+
+.lane { display: inline-block; width: .8em; height: .8em; border-radius: 3px; vertical-align: -.05em; margin-right: .3em; }
+.lane.l1 { background: var(--l1); } .lane.l2 { background: var(--l2); } .lane.l3 { background: var(--l3); }
+
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+details summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 8px; }
+.qlist { display: grid; gap: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <p class="eyebrow">풀스택 · 만들면서 배우기 · 02</p>
+  <h1>Netty EventLoop와 채널</h1>
+  <p class="lead">Netty는 EventLoop 여러 개를 동시에 실행한다. 각 EventLoop는 Node의 이벤트 루프와 같은 구조이다. 채널은 EventLoop 1개에 묶이고, 종료될 때까지 그 EventLoop에서만 처리된다.</p>
+
+  <h2 style="font-size:18px">용어</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>대상</th><th>정한 이름</th><th>쓰지 않는 이름</th></tr></thead>
+      <tbody>
+        <tr><td>스레드 1개에서 I/O 이벤트와 작업을 반복 처리하는 객체</td><td>EventLoop</td><td>루프</td></tr>
+        <tr><td>EventLoop 여러 개를 담는 객체</td><td>EventLoopGroup</td><td>-</td></tr>
+        <tr><td>클라이언트와 맺은 연결 1개 (소켓 1개)</td><td>채널</td><td>-</td></tr>
+        <tr><td>새 연결을 accept하는 EventLoopGroup</td><td>boss EventLoop</td><td>-</td></tr>
+        <tr><td>채널의 읽기·쓰기를 처리하는 EventLoopGroup</td><td>worker EventLoop</td><td>-</td></tr>
+        <tr><td>스레드 풀에서 요청 1개를 맡아 끝까지 처리하는 스레드 (Tomcat 방식)</td><td>worker 스레드</td><td>worker</td></tr>
+        <tr><td>채널의 이벤트를 받아 처리하는 객체</td><td>handler</td><td>-</td></tr>
+        <tr><td>Tomcat에서 유휴 연결을 Selector로 감시하는 스레드</td><td>Poller</td><td>-</td></tr>
+        <tr><td>Reactor Netty에서 EventLoopGroup을 만들고 관리하는 객체</td><td><code>LoopResources</code></td><td>-</td></tr>
+      </tbody>
+    </table>
+  </div>
+</header>
+
+<section aria-labelledby="h-verdict">
+  <p class="eyebrow">판정</p>
+  <h2 id="h-verdict">“루프는 1개이고 worker가 여러 개인 구조인가?”</h2>
+  <p class="oneline">아니다. Netty는 EventLoop가 N개이다. 각 EventLoop가 자기 스레드에서 자기 채널을 직접 처리한다.</p>
+  <div class="verdict">
+    <div class="card">
+      <p class="tag">먼저 고칠 표현</p>
+      <ul>
+        <li>EventLoopGroup은 N개가 아니다. EventLoopGroup 1개 안에 EventLoop가 N개 있다.</li>
+        <li>worker EventLoop의 기본 개수는 CPU 코어 수 × 2이다. Reactor Netty(Spring WebFlux)는 기본값으로 CPU 코어 수를 쓴다 (최소 4개).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p class="tag">“병렬로 N개 요청을 처리하는가?”</p>
+      <ul>
+        <li>그렇다. 한 순간에 최대 N개 채널의 handler가 동시에 실행된다. EventLoop 1개는 한 번에 채널 1개만 처리한다.</li>
+        <li>열린 채널 수는 N개로 제한되지 않는다. EventLoop 1개가 채널 수천 개를 번갈아 처리한다.</li>
+        <li>“루프 1개 + worker 스레드 여러 개”는 Tomcat의 구조이다. 아래 비교 그림을 보세요.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>질문</th><th>Netty의 답</th><th>제한하는 값</th></tr></thead>
+      <tbody>
+        <tr><td>동시에 열 수 있는 채널 수</td><td>수만 개</td><td>메모리, 파일 디스크립터 한도</td></tr>
+        <tr><td>한 순간에 실행 중인 handler 수</td><td>최대 N개</td><td>worker EventLoop 수 (= 스레드 수)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="h-flow">
+  <p class="eyebrow">흐름</p>
+  <h2 id="h-flow">채널이 EventLoop에 묶이고 처리되는 순서</h2>
+  <div class="prose">
+    <p>예시: worker EventLoop 3개, 클라이언트 6개. 이 애니메이션은 Netty를 직접 쓰는 구성이다. boss EventLoop가 따로 있다.</p>
+    <p>Spring WebFlux 기본값이면, boss EventLoop가 없다. worker EventLoop 1개가 accept를 처리한다. 아래 "Spring에서는" 항목을 보세요.</p>
+  </div>
+  <div class="player">
+    <canvas id="stage" aria-describedby="status"></canvas>
+    <p id="status" aria-live="polite"></p>
+    <ol class="steps" id="steps"></ol>
+    <div class="controls">
+      <button id="play" class="primary">정지</button>
+      <button id="restart">처음부터 재생</button>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="h-compare">
+  <p class="eyebrow">구조 비교</p>
+  <h2 id="h-compare">루프 1개 + worker 스레드, 그리고 EventLoop N개</h2>
+  <div class="diagram">
+    <svg viewBox="0 0 1000 360" role="img" aria-labelledby="svg-title">
+      <title id="svg-title">왼쪽은 Poller 1개가 worker 스레드 풀에 요청을 넘기는 Tomcat 구조이다. 오른쪽은 EventLoop 3개가 각자 채널을 직접 처리하는 Netty 구조이다.</title>
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="d-head"/></marker>
+      </defs>
+      <!-- Tomcat -->
+      <text x="20" y="30" class="d-title">Tomcat NIO (Spring MVC)</text>
+      <text x="20" y="52" class="d-muted">루프 1개가 감지하고, worker 스레드가 처리한다</text>
+      <rect x="20" y="80" width="170" height="200" rx="10" class="d-loop"/>
+      <text x="105" y="170" text-anchor="middle" class="d-text">Poller</text>
+      <text x="105" y="192" text-anchor="middle" class="d-muted">소켓 준비 감지</text>
+      <text x="105" y="212" text-anchor="middle" class="d-muted">(스레드 1개)</text>
+      <rect x="250" y="70" width="210" height="230" rx="10" class="d-box"/>
+      <text x="355" y="94" text-anchor="middle" class="d-muted">worker 스레드 풀 (기본 200개)</text>
+      <g>
+        <rect x="270" y="110" width="170" height="34" rx="6" class="d-worker"/><text x="355" y="132" text-anchor="middle" class="d-mono">스레드 1 · 요청 A</text>
+        <rect x="270" y="152" width="170" height="34" rx="6" class="d-worker"/><text x="355" y="174" text-anchor="middle" class="d-mono">스레드 2 · 요청 B</text>
+        <rect x="270" y="194" width="170" height="34" rx="6" class="d-worker"/><text x="355" y="216" text-anchor="middle" class="d-mono">스레드 3 · 요청 C</text>
+        <text x="355" y="256" text-anchor="middle" class="d-muted">…</text>
+      </g>
+      <path d="M190 180 L268 127" class="d-arrow" marker-end="url(#ah)"/>
+      <path d="M190 180 L268 169" class="d-arrow" marker-end="url(#ah)"/>
+      <path d="M190 180 L268 211" class="d-arrow" marker-end="url(#ah)"/>
+      <text x="20" y="320" class="d-muted">요청이 스레드 사이를 이동한다. 요청 1개가 스레드 1개를 점유한다.</text>
+
+      <!-- Netty -->
+      <text x="530" y="30" class="d-title">Netty (Spring WebFlux)</text>
+      <text x="530" y="52" class="d-muted">EventLoop마다 감지와 처리를 모두 한다</text>
+      <g>
+        <rect x="530" y="70" width="450" height="66" rx="10" class="d-loop"/>
+        <text x="548" y="98" class="d-text">EventLoop 1 · 스레드 1</text>
+        <text x="548" y="120" class="d-muted">Selector + handler 실행</text>
+        <rect x="770" y="88" width="62" height="30" rx="6" class="d-ch1"/><text x="801" y="108" text-anchor="middle" class="d-chtext">채널 1</text>
+        <rect x="840" y="88" width="62" height="30" rx="6" class="d-ch1"/><text x="871" y="108" text-anchor="middle" class="d-chtext">채널 4</text>
+        <text x="935" y="108" text-anchor="middle" class="d-muted">…</text>
+      </g>
+      <g>
+        <rect x="530" y="148" width="450" height="66" rx="10" class="d-loop"/>
+        <text x="548" y="176" class="d-text">EventLoop 2 · 스레드 2</text>
+        <text x="548" y="198" class="d-muted">Selector + handler 실행</text>
+        <rect x="770" y="166" width="62" height="30" rx="6" class="d-ch2"/><text x="801" y="186" text-anchor="middle" class="d-chtext">채널 2</text>
+        <rect x="840" y="166" width="62" height="30" rx="6" class="d-ch2"/><text x="871" y="186" text-anchor="middle" class="d-chtext">채널 5</text>
+        <text x="935" y="186" text-anchor="middle" class="d-muted">…</text>
+      </g>
+      <g>
+        <rect x="530" y="226" width="450" height="66" rx="10" class="d-loop"/>
+        <text x="548" y="254" class="d-text">EventLoop 3 · 스레드 3</text>
+        <text x="548" y="276" class="d-muted">Selector + handler 실행</text>
+        <rect x="770" y="244" width="62" height="30" rx="6" class="d-ch3"/><text x="801" y="264" text-anchor="middle" class="d-chtext">채널 3</text>
+        <rect x="840" y="244" width="62" height="30" rx="6" class="d-ch3"/><text x="871" y="264" text-anchor="middle" class="d-chtext">채널 6</text>
+        <text x="935" y="264" text-anchor="middle" class="d-muted">…</text>
+      </g>
+      <text x="530" y="320" class="d-muted">채널은 이동하지 않는다. 스레드 1개가 채널 여러 개를 번갈아 처리한다.</text>
+    </svg>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>기준</th><th>Node</th><th>Tomcat NIO</th><th>Netty</th></tr></thead>
+      <tbody>
+        <tr><td>루프 수</td><td>이벤트 루프 1개</td><td>Poller 1개</td><td>worker EventLoop N개</td></tr>
+        <tr><td>요청을 처리하는 스레드</td><td>JS 스레드 1개</td><td>worker 스레드 (기본 200개)</td><td>EventLoop 스레드 N개</td></tr>
+        <tr><td>요청이 스레드를 옮기는가</td><td>아니다</td><td>그렇다 (Poller → worker 스레드)</td><td>아니다</td></tr>
+        <tr><td>handler가 5초 블로킹하면</td><td>모든 연결이 멈춘다</td><td>worker 스레드 1개만 멈춘다</td><td>그 EventLoop의 채널이 모두 멈춘다</td></tr>
+        <tr><td>스레드 1개가 맡는 연결 수</td><td>전부</td><td>요청 처리 중에는 1개</td><td>수천 개</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>Node에도 스레드 풀이 있다. libuv 스레드 풀(기본 4개)은 파일 I/O, DNS, 암호화만 처리한다. JavaScript 코드는 이벤트 루프 1개에서만 실행된다.</p>
+  </div>
+</section>
+
+<section aria-labelledby="h-tomcat">
+  <p class="eyebrow">Tomcat 비교</p>
+  <h2 id="h-tomcat">keep-alive 연결은 요청 사이에 어디에 있는가</h2>
+  <div class="prose">
+    <p>Tomcat NIO에서는 연결이 worker 스레드에 묶이지 않는다. 요청과 요청 사이에는 Poller가 연결을 감시한다. 다음 요청의 데이터가 도착하면, Poller가 비어 있는 worker 스레드에 연결을 넘긴다.</p>
+  </div>
+<pre><code>Acceptor 스레드   TCP 연결을 accept한다 → 소켓을 Poller에 등록한다
+Poller            소켓을 감시한다 (스레드를 점유하지 않는다)
+  │ 요청 1 도착
+worker 스레드 7   요청 1을 처리한다 → 응답한다 → 스레드를 풀에 반환한다
+  │ 소켓이 Poller로 돌아간다 (keep-alive)
+Poller            소켓을 다시 감시한다
+  │ 요청 2 도착
+worker 스레드 3   요청 2를 처리한다 ← 그때 비어 있는 스레드</code></pre>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>구조</th><th>연결이 묶이는 곳</th><th>요청을 처리하는 스레드</th><th>요청 사이 (유휴)</th></tr></thead>
+      <tbody>
+        <tr><td>Tomcat BIO (Tomcat 8.5에서 제거)</td><td>worker 스레드</td><td>같은 스레드</td><td>스레드가 <code>read()</code>에서 대기한다. 스레드를 점유한다.</td></tr>
+        <tr><td>Tomcat NIO (현재)</td><td>Poller</td><td>요청마다 비어 있는 worker 스레드</td><td>Poller가 감시한다. 스레드를 점유하지 않는다.</td></tr>
+        <tr><td>Netty</td><td>EventLoop 1개</td><td>항상 그 EventLoop 스레드</td><td>그 EventLoop의 Selector가 감시한다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>Tomcat NIO와 Netty는 둘 다 Selector로 유휴 연결을 감시한다. 데이터가 도착한 다음의 동작이 다르다.</p>
+    <ul>
+      <li>Tomcat NIO: Poller가 worker 스레드에 연결을 넘긴다. 요청이 스레드를 옮긴다.</li>
+      <li>Netty: 데이터를 감지한 EventLoop 스레드가 직접 처리한다. 요청이 스레드를 옮기지 않는다.</li>
+    </ul>
+  </div>
+  <h3>ThreadLocal에 주는 영향</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>구조</th><th>ThreadLocal을 요청 단위 저장소로 쓸 수 있는가</th><th>이유</th></tr></thead>
+      <tbody>
+        <tr><td>Spring MVC (Tomcat)</td><td>쓸 수 있다. 요청이 끝나면 값을 지우세요.</td><td>요청 1개가 처리되는 동안 스레드 1개를 혼자 쓴다. <code>SecurityContextHolder</code>와 MDC가 이 방식이다.</td></tr>
+        <tr><td>Spring WebFlux (Netty)</td><td>쓸 수 없다. Reactor <code>Context</code>를 쓰세요.</td><td>EventLoop 스레드 1개가 채널 수천 개의 요청을 번갈아 처리한다. 다른 요청의 값이 섞인다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>Spring MVC 앱에서 연결 1개로 <code>/thread</code>를 3번 호출하면, <code>http-nio-8080-exec-N</code>의 번호가 바뀔 수 있다. 같은 번호가 나와도 우연이다. Spring WebFlux 앱에서는 같은 <code>reactor-http-nio-N</code>이 계속 나온다.</p>
+  </div>
+</section>
+
+<section aria-labelledby="h-channel">
+  <p class="eyebrow">채널</p>
+  <h2 id="h-channel">Netty와 Node의 가장 큰 차이: 채널과 EventLoop의 관계</h2>
+  <div class="prose">
+    <p>Node에는 이벤트 루프가 1개뿐이다. 그래서 연결을 어느 루프에 맡길지 정할 필요가 없다. Netty는 EventLoop가 N개이므로, 채널마다 EventLoop 1개를 정한다. 다음 규칙 4개가 Netty 코드의 동작을 정한다.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>규칙</th><th>결과</th><th>코드에서 할 일</th></tr></thead>
+      <tbody>
+        <tr><td>1. 채널 1개는 EventLoop 1개에 묶인다. 채널이 종료될 때까지 바뀌지 않는다.</td><td>같은 채널의 이벤트는 같은 스레드에서 순서대로 처리된다.</td><td>채널 1개만 쓰는 handler 상태에는 락을 쓰지 마세요.</td></tr>
+        <tr><td>2. EventLoop 1개는 채널 여러 개를 맡는다.</td><td>handler 1개가 블로킹하면, 같은 EventLoop의 다른 채널도 멈춘다.</td><td>블로킹 호출을 별도 스레드 풀로 보내세요.</td></tr>
+        <tr><td>3. 다른 스레드에서 <code>channel.writeAndFlush()</code>를 호출하면, Netty가 쓰기 작업을 그 채널의 EventLoop 작업 큐에 넣는다.</td><td>실제 쓰기는 항상 채널의 EventLoop 스레드에서 실행된다.</td><td><code>ctx.executor().inEventLoop()</code>로 현재 스레드를 확인하세요.</td></tr>
+        <tr><td>4. <code>@Sharable</code> handler 1개는 여러 채널의 pipeline에 들어간다.</td><td>여러 EventLoop 스레드가 handler 1개를 동시에 호출한다.</td><td><code>@Sharable</code> handler의 필드는 thread-safe하게 만드세요.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>boss EventLoop는 새 채널을 worker EventLoop에 차례로 배정한다 (round-robin, <code>EventLoopGroup.next()</code>). 배정할 때 채널의 부하는 보지 않는다. 그래서 요청이 무거운 채널 몇 개가 같은 EventLoop에 몰리면, 그 EventLoop의 다른 채널이 느려진다.</p>
+  </div>
+</section>
+
+<section aria-labelledby="h-lifecycle">
+  <p class="eyebrow">채널의 수명</p>
+  <h2 id="h-lifecycle">채널은 요청이 아니라 TCP 연결과 같이 살고 끝난다</h2>
+  <div class="prose">
+    <p>채널 1개는 TCP 연결 1개이다. 요청이 끝나도 채널은 끝나지 않는다. TCP 연결이 끊어지면, 채널이 종료된다. handler는 다음 순서로 이벤트를 받는다.</p>
+  </div>
+<pre><code>TCP 연결 수립        → channelRegistered    (EventLoop에 묶인다)
+                     → channelActive
+요청 1               → channelRead ...
+요청 2 (keep-alive)  → channelRead ...      ← 같은 채널, 같은 EventLoop
+요청 3               → channelRead ...
+TCP 연결 종료        → channelInactive
+                     → channelUnregistered  (EventLoop에서 풀린다)</code></pre>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>연결을 끊는 쪽</th><th>끊는 시점</th></tr></thead>
+      <tbody>
+        <tr><td>클라이언트</td><td>브라우저 탭을 닫을 때. HTTP 클라이언트의 커넥션 풀이 유휴 연결을 정리할 때.</td></tr>
+        <tr><td>서버</td><td>응답에 <code>Connection: close</code>를 보낼 때. idle timeout이 지났을 때. 에러가 났을 때.</td></tr>
+        <tr><td>중간 장비</td><td>로드밸런서나 프록시의 idle timeout이 지났을 때 (예: AWS ALB 기본값 60초).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>HTTP/1.1, WebSocket, HTTP/2의 채널</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>기준</th><th>HTTP/1.1 keep-alive</th><th>WebSocket</th><th>HTTP/2</th></tr></thead>
+      <tbody>
+        <tr><td>채널</td><td>TCP 연결 1개</td><td>TCP 연결 1개 (HTTP에서 upgrade)</td><td>TCP 연결 1개</td></tr>
+        <tr><td>요청 처리</td><td>한 번에 1개씩 차례로</td><td>양쪽이 아무 때나 메시지를 보낸다</td><td>여러 요청을 동시에 (stream)</td></tr>
+        <tr><td>EventLoop</td><td>채널의 EventLoop 1개</td><td>채널의 EventLoop 1개</td><td>stream마다 자식 채널이 생긴다. 모든 자식 채널이 부모 채널의 EventLoop에서 실행된다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>WebSocket upgrade가 일어나면, Netty는 같은 채널의 pipeline에서 handler만 교체한다. HTTP 코덱을 빼고 WebSocket 프레임 코덱을 넣는다. 채널과 EventLoop는 바뀌지 않는다.</p>
+  </div>
+  <h3>부하 분산은 요청 단위가 아니라 연결 단위이다</h3>
+  <div class="prose">
+    <p>round-robin은 채널이 생길 때 1번만 일어난다. 그래서 다음 경우에 요청이 EventLoop 몇 개에 몰린다.</p>
+    <ul>
+      <li>다른 서비스가 커넥션 풀로 호출하면, 연결 몇 개로 요청을 많이 보낸다. 요청이 그 연결의 EventLoop에만 몰린다.</li>
+      <li>HTTP/2 클라이언트 1개의 모든 요청은 연결 1개로 들어온다. 클라이언트 1개의 요청을 EventLoop 1개가 모두 처리한다.</li>
+      <li>로드밸런서가 서버와 연결 몇 개만 유지하면, 서버의 EventLoop도 몇 개만 일한다.</li>
+    </ul>
+    <p>연결을 주기적으로 끊으면, 클라이언트가 새로 연결한다. 그때 round-robin이 다시 일어난다.</p>
+  </div>
+<pre><code>server:
+  netty:
+    idle-timeout: 60s              # 요청 없이 60초가 지나면, 서버가 채널을 닫는다
+    max-keep-alive-requests: 1000  # 채널 1개로 받는 요청 수의 상한. 넘으면 연결을 닫는다</code></pre>
+</section>
+
+<section aria-labelledby="h-code">
+  <p class="eyebrow">코드</p>
+  <h2 id="h-code">boss EventLoop와 worker EventLoop를 만드는 코드</h2>
+<pre><code>val bossGroup = NioEventLoopGroup(1)    // accept 전용. 포트 1개에는 스레드 1개면 된다.
+val workerGroup = NioEventLoopGroup()   // 기본: CPU 코어 수 × 2
+// Netty 4.2: MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
+
+ServerBootstrap()
+    .group(bossGroup, workerGroup)
+    .channel(NioServerSocketChannel::class.java)
+    .childHandler(object : ChannelInitializer&lt;SocketChannel&gt;() {
+        override fun initChannel(ch: SocketChannel) {
+            // 이 함수는 채널마다 1번 실행된다. ch.eventLoop()가 이미 정해져 있다.
+            ch.pipeline().addLast(HttpServerCodec(), OrderHandler())
+        }
+    })
+    .bind(8080).sync()</code></pre>
+  <h3>블로킹 호출을 EventLoop 밖으로 보내는 코드</h3>
+<pre><code>val blockingGroup = DefaultEventExecutorGroup(16)
+
+// OrderHandler의 메서드는 EventLoop가 아닌 blockingGroup 스레드에서 실행된다.
+ch.pipeline().addLast(HttpServerCodec())
+ch.pipeline().addLast(blockingGroup, "order", OrderHandler())</code></pre>
+  <h3>Spring에서는: worker 수만 정한다</h3>
+  <div class="prose">
+    <p>Spring 코드는 <code>EventLoopGroup</code>을 직접 만들지 않는다. Spring Boot와 Netty 사이에 Reactor Netty가 있다. Reactor Netty의 <code>LoopResources</code>가 개수를 받아서 <code>EventLoopGroup</code>을 만든다. <code>LoopResources</code>가 내부에서 <code>ServerBootstrap.group(...)</code>을 호출한다.</p>
+  </div>
+<pre><code>Spring Boot      NettyReactiveWebServerFactory, NettyServerCustomizer
+   ↓
+Reactor Netty    HttpServer, LoopResources        ← worker 수를 받는다
+   ↓
+Netty            EventLoopGroup, ServerBootstrap  ← 위의 코드</code></pre>
+<pre><code>@Bean
+fun nettyCustomizer() = NettyServerCustomizer { server -&gt;
+    // LoopResources.create(이름, workerCount, daemon)
+    server.runOn(LoopResources.create("http", 8, true))
+}
+
+// select 전용 EventLoop를 따로 두려면:
+// LoopResources.create("http", 1, 8, true)   // selectCount 1, workerCount 8
+
+// JVM 옵션으로 worker 수를 정하려면:
+// -Dreactor.netty.ioWorkerCount=8</code></pre>
+  <div class="prose">
+    <p>Reactor Netty의 select 개수 기본값은 <code>-1</code>이다. select 개수가 <code>-1</code>이면, Reactor Netty는 boss 그룹을 따로 만들지 않는다. worker EventLoop 1개가 accept도 처리한다.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>설정</th><th>accept를 처리하는 곳</th><th>읽기·쓰기를 처리하는 곳</th></tr></thead>
+      <tbody>
+        <tr><td>Netty를 직접 쓴다 (위의 <code>ServerBootstrap</code> 코드)</td><td>boss EventLoop</td><td>worker EventLoop</td></tr>
+        <tr><td>Reactor Netty 기본값 (Spring WebFlux)</td><td>worker EventLoop 1개</td><td>worker EventLoop</td></tr>
+        <tr><td><code>LoopResources.create("http", 1, 8, true)</code></td><td>select 전용 EventLoop 1개</td><td>worker EventLoop 8개</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>채널 규칙은 바뀌지 않는다. listen 소켓도 채널 1개(<code>ServerSocketChannel</code>)이다. 이 채널을 맡은 EventLoop가 새 채널을 만든다. 그 EventLoop가 새 채널을 worker EventLoop에 round-robin으로 등록한다. 기본 설정에서는 이 EventLoop가 자기 채널도 처리하는 worker EventLoop이다.</p>
+    <p>Spring WebFlux의 controller 코드는 worker EventLoop 스레드에서 실행된다. JDBC 같은 블로킹 호출이 필요하면, <code>Schedulers.boundedElastic()</code>이나 코루틴의 <code>Dispatchers.IO</code>로 보내세요.</p>
+  </div>
+
+  <h3>실제 앱에서 확인하는 방법</h3>
+  <div class="prose">
+    <ol>
+      <li>controller에서 <code>Thread.currentThread().name</code>을 로그에 쓰세요. <code>reactor-http-nio-1</code>처럼 번호가 붙은 이름이 나온다. 이 번호가 worker EventLoop의 번호이다.</li>
+      <li>keep-alive 연결 1개로 요청을 여러 번 보내세요. 같은 번호가 나온다. 채널이 EventLoop 1개에 묶여 있다.</li>
+      <li>새 연결로 요청을 보내세요. 연결마다 번호가 차례로 바뀐다. 새 채널이 round-robin으로 등록된다.</li>
+    </ol>
+  </div>
+<pre><code>@RestController
+class ThreadController {
+    @GetMapping("/thread")
+    fun thread(): Mono&lt;String&gt; = Mono.just(Thread.currentThread().name + "\n")
+}</code></pre>
+<pre><code>curl -s localhost:8080/thread localhost:8080/thread localhost:8080/thread   # 연결 1개 재사용
+for i in 1 2 3; do curl -s localhost:8080/thread; done                     # 연결 3개</code></pre>
+</section>
+
+<section aria-labelledby="h-reactor">
+  <p class="eyebrow">Reactor Netty</p>
+  <h2 id="h-reactor">Reactor Netty 기본값: EventLoopGroup 1개, EventLoop N개</h2>
+  <div class="prose">
+    <p>Reactor Netty는 Netty와 다른 구현이 아니다. Reactor Netty는 Netty의 EventLoop, 채널, pipeline을 그대로 쓴다. Reactor Netty는 EventLoopGroup의 개수와 크기만 정한다.</p>
+  </div>
+<pre><code>EventLoopGroup 1개 (스레드 이름: reactor-http-nio-N)
+ ├ EventLoop 1 ─ ServerSocketChannel(:8080) + 채널 a, e, …
+ ├ EventLoop 2 ─ 채널 b, f, …
+ ├ EventLoop 3 ─ 채널 c, …
+ └ EventLoop 4 ─ 채널 d, …
+     (N = CPU 코어 수, 최소 4)</code></pre>
+  <div class="prose">
+    <ol>
+      <li>listen 소켓(<code>ServerSocketChannel</code>)이 EventLoop 1개에 등록된다.</li>
+      <li>그 EventLoop가 연결을 accept한다.</li>
+      <li>그 EventLoop가 새 채널을 EventLoop N개에 round-robin으로 등록한다.</li>
+      <li>채널은 연결이 끊길 때까지 그 EventLoop에서만 처리된다.</li>
+    </ol>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>기준</th><th>Netty</th><th>Reactor Netty</th></tr></thead>
+      <tbody>
+        <tr><td>EventLoop, 채널, pipeline</td><td>직접 구현한다</td><td>Netty의 것을 쓴다</td></tr>
+        <tr><td>EventLoopGroup 구성</td><td>개발자가 boss와 worker를 만든다</td><td><code>LoopResources</code>가 만든다. 기본값은 1개이다.</td></tr>
+        <tr><td>프로그래밍 방식</td><td>handler 콜백</td><td><code>Mono</code>, <code>Flux</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>서버와 WebClient가 같은 EventLoop를 쓴다</h3>
+  <div class="prose">
+    <p>Reactor Netty의 기본 설정에서는 HttpServer와 HttpClient(WebClient)가 같은 <code>LoopResources</code>를 공유한다. WebClient가 만든 연결의 채널도 <code>reactor-http-nio-N</code> EventLoop에 등록된다.</p>
+    <p>클라이언트 쪽은 기본으로 colocate한다. EventLoop 스레드에서 WebClient를 호출하면, Reactor Netty가 새 연결을 지금 실행 중인 EventLoop에 등록한다.</p>
+  </div>
+<pre><code>요청 수신 [EventLoop 2] → WebClient 호출 [EventLoop 2] → 외부 응답 [EventLoop 2] → 응답 [EventLoop 2]</code></pre>
+  <div class="prose">
+    <p>경고: 서버 handler에서 EventLoop를 블로킹하지 마세요. 그 EventLoop에 등록된 WebClient 연결도 함께 멈춘다.</p>
+  </div>
+</section>
+
+<section aria-labelledby="h-onegroup">
+  <p class="eyebrow">설계 이유</p>
+  <h2 id="h-onegroup">Reactor Netty가 EventLoopGroup을 1개만 두는 이유</h2>
+  <p class="oneline">EventLoop 스레드는 CPU 코어 수만큼 둘 때 가장 효율적이다. EventLoopGroup을 늘리면, 스레드가 코어 수보다 많아진다.</p>
+  <div class="prose">
+    <p>Netty도 EventLoopGroup 1개로 boss와 worker를 함께 처리할 수 있다: <code>ServerBootstrap.group(group)</code>. Reactor Netty는 이 형태를 기본값으로 정했다.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>이유</th><th>설명</th></tr></thead>
+      <tbody>
+        <tr><td>1. boss 전용 스레드는 대부분 쉰다</td><td>accept는 연결이 생길 때 1번만 일어난다. keep-alive 연결 1개로 요청 수천 개가 오가는 동안 accept는 0번이다. 포트가 1개이면, boss 그룹의 스레드 1개만 일한다.</td></tr>
+        <tr><td>2. 코어 수를 넘는 EventLoop 스레드는 손해이다</td><td>EventLoop 스레드는 대기하지 않고 코어를 계속 쓴다. 스레드가 코어 수보다 많으면, 컨텍스트 스위칭과 CPU 캐시 미스가 늘어난다. 동시에 실행되는 스레드 수는 늘지 않는다.</td></tr>
+        <tr><td>3. 서버와 WebClient가 같은 그룹이면, 스레드 이동이 없다</td><td>그룹을 나누면, 요청 처리 중에 작업이 서버 EventLoop와 클라이언트 EventLoop 사이를 2번 이동한다. 그룹 1개와 colocate를 쓰면, 작업이 EventLoop 1개 안에서 끝난다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>Tomcat이 worker 스레드를 200개 두는 이유는 다르다. Tomcat의 worker 스레드는 DB와 I/O에서 블로킹하며 대기한다. 대기 중인 스레드는 코어를 쓰지 않는다. 그래서 Tomcat은 스레드를 코어 수보다 많이 둔다.</p>
+  </div>
+  <h3>EventLoopGroup을 나누는 경우</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>상황</th><th>문제</th><th>조치</th></tr></thead>
+      <tbody>
+        <tr><td>짧은 연결이 아주 많다 (keep-alive 없음, 연결 폭주)</td><td>accept 작업이 요청 처리와 같은 EventLoop에서 경쟁한다.</td><td><code>LoopResources.create("http", 1, N, true)</code>로 select 전용 EventLoop를 두세요.</td></tr>
+        <tr><td>WebClient로 느린 외부 API를 많이 호출한다</td><td>클라이언트 연결이 서버 EventLoop의 시간을 나누어 쓴다.</td><td>WebClient에 별도 <code>LoopResources</code>를 지정하세요.</td></tr>
+        <tr><td>블로킹 코드가 있다</td><td>EventLoop가 멈춘다.</td><td>EventLoop 수를 늘리지 마세요. <code>Schedulers.boundedElastic()</code>이나 <code>Dispatchers.IO</code>로 보내세요.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>EventLoopGroup 1개는 효율을 얻고 격리를 포기한다. 격리가 필요한 근거가 있으면, EventLoopGroup을 나누세요.</p>
+  </div>
+</section>
+
+<section aria-labelledby="h-quiz">
+  <p class="eyebrow">확인 문제</p>
+  <h2 id="h-quiz">답을 먼저 예측하세요</h2>
+  <div class="prose"><p>조건: worker EventLoop 4개. 채널 1의 handler가 <code>Thread.sleep(5000)</code>을 호출한다.</p></div>
+  <div class="qlist">
+    <details>
+      <summary>1. 채널 1과 같은 EventLoop에 묶인 채널은 어떻게 되는가?</summary>
+      <p>5초 동안 처리되지 않는다. 그 EventLoop의 스레드가 sleep 중이다. 채널은 다른 EventLoop로 옮겨지지 않는다.</p>
+    </details>
+    <details>
+      <summary>2. 다른 EventLoop에 묶인 채널은 어떻게 되는가?</summary>
+      <p>정상으로 처리된다. 다른 EventLoop 3개는 각자의 스레드에서 실행된다. 처리량은 약 3/4으로 줄어든다.</p>
+    </details>
+    <details>
+      <summary>3. Node 서버에서 5초 동안 블로킹하면, 모든 연결은 어떻게 되는가?</summary>
+      <p>모든 연결이 5초 동안 처리되지 않는다. Node는 이벤트 루프가 1개이다. 타이머와 마이크로태스크도 실행되지 않는다.</p>
+    </details>
+    <details>
+      <summary>4. Tomcat 서버에서 같은 코드를 실행하면, 다른 요청은 어떻게 되는가?</summary>
+      <p>정상으로 처리된다. worker 스레드 1개만 5초 동안 점유된다. 이런 요청이 worker 스레드 수(기본 200개)보다 많아지면, 새 요청이 대기한다.</p>
+    </details>
+  </div>
+  <h3>추가 문제</h3>
+  <div class="qlist">
+    <details>
+      <summary>5. Spring MVC에서 keep-alive 연결 1개로 요청 2개를 보낸다. 두 요청은 같은 worker 스레드가 처리하는가?</summary>
+      <p>보장되지 않는다. 요청 1이 끝나면, 연결이 Poller로 돌아간다. 요청 2가 도착하면, Poller가 그때 비어 있는 worker 스레드에 연결을 넘긴다.</p>
+    </details>
+    <details>
+      <summary>6. HTTP/2 클라이언트 1개가 연결 1개로 요청 100개를 동시에 보낸다. worker EventLoop가 8개이면, EventLoop 몇 개가 이 요청을 처리하는가?</summary>
+      <p>1개이다. stream마다 자식 채널이 생긴다. 모든 자식 채널이 부모 채널의 EventLoop에서 실행된다.</p>
+    </details>
+    <details>
+      <summary>7. Spring WebFlux handler가 EventLoop 2에서 JDBC를 3초 동안 블로킹한다. 같은 EventLoop에 등록된 WebClient 연결은 어떻게 되는가?</summary>
+      <p>3초 동안 처리되지 않는다. 서버와 WebClient가 같은 <code>LoopResources</code>를 공유한다. 외부 API의 응답이 도착해도, EventLoop 2가 그 응답을 읽지 못한다.</p>
+    </details>
+    <details>
+      <summary>8. CPU가 8코어이다. 처리량을 높이려고 worker EventLoop를 64개로 늘린다. 블로킹 코드는 없다. 처리량은 어떻게 되는가?</summary>
+      <p>늘지 않는다. 동시에 실행되는 스레드는 최대 8개이다. 컨텍스트 스위칭과 CPU 캐시 미스가 늘어서, 처리량이 줄어들 수 있다.</p>
+    </details>
+  </div>
+</section>
+
+</div>
+
+<script>
+// 용어표의 "정한 이름"을 이 상수에서 읽는다. canvas·상태 문구·단계 버튼이 같은 이름을 쓴다.
+const LOOP = (n) => `EventLoop ${n}`;
+const CH = (n) => `채널 ${n}`;
+const N_CH = 6, N_LOOP = 3;
+// lanes[l] = 실행 중인 채널 번호(0부터), null이면 대기
+const STEPS = [
+  { name: '연결 요청', phase: 'client', run: [null, null, null],
+    status: '1. 연결 요청. 클라이언트 6개가 서버에 연결을 요청한다.' },
+  { name: 'accept', phase: 'accept', run: [null, null, null],
+    status: '2. accept. boss EventLoop가 연결을 accept한다. boss EventLoop는 연결마다 채널 1개를 만든다.' },
+  { name: '채널 등록', phase: 'assign', run: [null, null, null],
+    status: '3. 채널 등록. boss EventLoop가 채널을 worker EventLoop에 차례로 등록한다 (round-robin). 채널은 종료될 때까지 이 EventLoop에 묶인다.' },
+  { name: '병렬 처리', phase: 'bound', run: [0, 1, 2],
+    status: '4. 병렬 처리. EventLoop 3개가 각자의 스레드에서 동시에 실행된다. 채널 1~3의 요청이 동시에 처리된다.' },
+  { name: '번갈아 처리', phase: 'bound', run: [3, 4, 5],
+    status: '5. 번갈아 처리. EventLoop 1개는 한 번에 채널 1개만 처리한다. EventLoop 1은 채널 1 다음에 채널 4를 처리한다.' },
+  { name: '같은 채널의 다음 요청', phase: 'bound', run: [0, 1, 5], again: 0,
+    status: '6. 같은 채널의 다음 요청. 채널 1에 두 번째 요청이 온다. EventLoop 1이 이 요청도 처리한다. 채널은 다른 EventLoop로 옮겨지지 않는다.' },
+  { name: '블로킹', phase: 'bound', run: [0, null, null], blocked: 0,
+    status: '7. 블로킹. 채널 1의 handler가 Thread.sleep(5000)을 호출한다. EventLoop 1이 5초 동안 멈춘다. 채널 4의 요청도 처리되지 않는다.' },
+  { name: '다른 EventLoop는 정상', phase: 'bound', run: [0, 4, 2], blocked: 0,
+    status: '8. 다른 EventLoop는 정상. EventLoop 2와 EventLoop 3은 다른 스레드에서 실행된다. 두 EventLoop에 묶인 채널은 계속 처리된다.' },
+];
+const STEP_SEC = 4;
+window.DURATION = STEPS.length * STEP_SEC;
+const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const W = 1280, H = 720;
+const canvas = document.querySelector('#stage');
+const ctx = canvas.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+canvas.width = W * dpr; canvas.height = H * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const MONO = "'IBM Plex Mono', ui-monospace, Menlo, monospace";
+const SANS = "'IBM Plex Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif";
+const statusEl = document.querySelector('#status');
+const laneColor = (l) => css(`--l${l + 1}`);
+
+// 좌표
+const CLIENT = { x: 40, y: 70, w: 190, h: 420 };
+const BOSS = { x: 290, y: 200, w: 200, h: 160 };
+const LANE_Y = [70, 215, 360], LANE_H = 130, LANE_X = 550, LANE_W = 690;
+const clientPos = (k) => [CLIENT.x + 95, CLIENT.y + 70 + k * 58];
+const bossPos = [BOSS.x + BOSS.w / 2, BOSS.y + BOSS.h / 2 + 20];
+const lanePos = (k) => [LANE_X + 90 + Math.floor(k / N_LOOP) * 130, LANE_Y[k % N_LOOP] + 82];
+
+function wrapText(text, x, y, maxWidth, lineHeight) {
+  const units = text.split(' ');
+  let line = '';
+  for (const unit of units) {
+    const next = line ? line + ' ' + unit : unit;
+    if (ctx.measureText(next).width > maxWidth && line) { ctx.fillText(line, x, y); line = unit; y += lineHeight; }
+    else line = next;
+  }
+  ctx.fillText(line, x, y);
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function box(b, title, sub, highlight, color) {
+  rr(b.x, b.y, b.w, b.h, 10);
+  ctx.fillStyle = css('--code-bg'); ctx.fill();
+  ctx.lineWidth = highlight ? 4 : 2; ctx.strokeStyle = color || (highlight ? css('--accent') : css('--line')); ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = css('--ink'); ctx.font = `600 19px ${SANS}`; ctx.fillText(title, b.x + 16, b.y + 26);
+  if (sub) { ctx.fillStyle = css('--muted'); ctx.font = `400 15px ${SANS}`; ctx.fillText(sub, b.x + 16, b.y + 50); }
+}
+function chip(label, x, y, fill, stroke, fg, dashed) {
+  ctx.font = `600 17px ${MONO}`;
+  const w = 110;
+  rr(x - w / 2, y - 20, w, 40, 8);
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = stroke;
+  if (dashed) ctx.setLineDash([5, 4]);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y);
+}
+function arrow(x1, y1, x2, y2, color) {
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 12 * Math.cos(a), y2 - 12 * Math.sin(a)); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - 14 * Math.cos(a - 0.45), y2 - 14 * Math.sin(a - 0.45));
+  ctx.lineTo(x2 - 14 * Math.cos(a + 0.45), y2 - 14 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill();
+}
+const lerp = (a, b, p) => [a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p];
+
+function renderFrame(t) {
+  t = Math.max(0, t);
+  const i = Math.min(Math.floor(t / STEP_SEC), STEPS.length - 1);
+  const s = STEPS[i];
+  const raw = Math.min((t - i * STEP_SEC) / STEP_SEC, 1);
+  const prog = REDUCE ? 1 : Math.min(raw / 0.7, 1);
+  const ease = 1 - Math.pow(1 - prog, 3);
+
+  ctx.fillStyle = css('--surface'); ctx.fillRect(0, 0, W, H);
+
+  // 클라이언트와 boss EventLoop
+  box(CLIENT, '클라이언트', null, s.phase === 'client');
+  box(BOSS, 'boss EventLoop', '새 연결을 accept', s.phase === 'accept' || s.phase === 'assign');
+
+  // worker EventLoop 3개
+  for (let l = 0; l < N_LOOP; l++) {
+    const blocked = s.blocked === l;
+    const b = { x: LANE_X, y: LANE_Y[l], w: LANE_W, h: LANE_H };
+    box(b, `${LOOP(l + 1)} · 스레드 ${l + 1}`, null, false, blocked ? css('--err') : laneColor(l));
+    // 실행 칸
+    const sx = LANE_X + 400, sy = LANE_Y[l] + 18, sw = 270, sh = 96;
+    rr(sx, sy, sw, sh, 8); ctx.fillStyle = css('--surface'); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = css('--line'); ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const r = s.run[l];
+    if (s.phase !== 'bound' || r === null) {
+      ctx.fillStyle = css('--muted'); ctx.font = `400 17px ${SANS}`;
+      ctx.fillText(s.phase === 'bound' ? '실행 중: 없음' : '채널 없음', sx + 16, sy + 30);
+    } else {
+      ctx.fillStyle = blocked ? css('--err') : css('--ink'); ctx.font = `600 17px ${SANS}`;
+      const label = blocked ? `실행 중: ${CH(r + 1)} · sleep` : `실행 중: ${CH(r + 1)}${s.again === r ? ' · 요청 2' : ''}`;
+      ctx.fillText(label, sx + 16, sy + 30);
+      // 진행 막대
+      rr(sx + 16, sy + 56, sw - 32, 16, 8); ctx.fillStyle = css('--code-bg'); ctx.fill();
+      const p = blocked ? 0.25 : ease;
+      rr(sx + 16, sy + 56, Math.max(16, (sw - 32) * p), 16, 8);
+      ctx.fillStyle = blocked ? css('--err') : laneColor(l); ctx.fill();
+      if (blocked) { ctx.fillStyle = css('--err'); ctx.font = `600 15px ${SANS}`; ctx.textAlign = 'right'; ctx.fillText('멈춤', sx + sw - 16, sy + 82); }
+    }
+  }
+
+  // 채널 6개
+  for (let k = 0; k < N_CH; k++) {
+    const l = k % N_LOOP;
+    let pos, label = CH(k + 1), fill = css('--surface'), stroke = css('--ink'), fg = css('--ink'), dashed = false;
+    if (s.phase === 'client') {
+      const from = [CLIENT.x + 95, CLIENT.y + 70 + k * 58];
+      pos = from; label = `요청 ${k + 1}`; dashed = true;
+    } else if (s.phase === 'accept') {
+      pos = clientPos(k);
+    } else if (s.phase === 'assign') {
+      // boss를 지나 EventLoop로 이동한다
+      const half = ease < 0.5 ? lerp(clientPos(k), bossPos, ease * 2) : lerp(bossPos, lanePos(k), (ease - 0.5) * 2);
+      pos = REDUCE ? lanePos(k) : half;
+      stroke = laneColor(l); fg = laneColor(l);
+    } else {
+      pos = lanePos(k);
+      stroke = laneColor(l); fg = laneColor(l);
+      if (s.run[l] === k) { fill = s.blocked === l ? css('--err') : laneColor(l); stroke = fill; fg = css('--on-state'); }
+      else if (s.blocked === l) { stroke = css('--err'); fg = css('--err'); dashed = true; }
+    }
+    chip(label, pos[0], pos[1], fill, stroke, fg, dashed);
+    if (s.phase === 'bound' && s.blocked === l && s.run[l] !== k) {
+      ctx.fillStyle = css('--err'); ctx.font = `600 14px ${SANS}`; ctx.textAlign = 'center';
+      ctx.fillText('대기', pos[0], pos[1] + 34);
+    }
+  }
+
+  // 화살표
+  if (s.phase === 'client' || s.phase === 'accept') {
+    for (let k = 0; k < N_CH; k++) {
+      const [x, y] = clientPos(k);
+      if (s.phase === 'accept') arrow(x + 58, y, BOSS.x - 4, bossPos[1], css('--accent'));
+    }
+  }
+  if (s.phase === 'client') {
+    // 요청 칩이 화면 왼쪽 밖에서 들어온다
+    ctx.fillStyle = css('--muted'); ctx.font = `400 15px ${SANS}`; ctx.textAlign = 'center';
+    ctx.fillText('TCP 연결 요청', CLIENT.x + 95, CLIENT.y + CLIENT.h - 16);
+  }
+  if (s.again !== undefined) {
+    // 채널 1에 두 번째 요청이 들어온다
+    const [cx, cy] = lanePos(s.again);
+    const from = [CLIENT.x + CLIENT.w - 10, CLIENT.y + 70];
+    const p = lerp(from, [cx, cy - 22], ease);
+    arrow(from[0], from[1], cx, cy - 24, laneColor(0));
+    ctx.font = `600 15px ${MONO}`;
+    const lw = ctx.measureText('요청 2').width + 20;
+    rr(p[0] - lw / 2, p[1] - 15, lw, 30, 6); ctx.fillStyle = css('--ink'); ctx.fill();
+    ctx.fillStyle = css('--surface'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('요청 2', p[0], p[1]);
+  }
+
+  // 단계와 상태 문구
+  ctx.fillStyle = css('--muted'); ctx.font = `600 18px ${MONO}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(`${i + 1} / ${STEPS.length} · ${s.name}`, 40, 34);
+  ctx.fillStyle = css('--ink'); ctx.font = `400 25px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  wrapText(s.status, W / 2, 560, W - 140, 36);
+
+  if (statusEl.textContent !== s.status) {
+    statusEl.textContent = s.status;
+    stepButtons.forEach((b, k) => { if (k === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  }
+}
+window.renderFrame = renderFrame;
+
+const stepsEl = document.querySelector('#steps');
+const stepButtons = STEPS.map((st, k) => {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.textContent = `${k + 1}. ${st.name}`;
+  b.onclick = () => seek(k * STEP_SEC + 0.01);
+  li.appendChild(b); stepsEl.appendChild(li);
+  return b;
+});
+
+let playing = !REDUCE, start = performance.now(), pausedAt = 0;
+const playBtn = document.querySelector('#play');
+playBtn.textContent = playing ? '정지' : '재생';
+function seek(sec) { start = performance.now() - sec * 1000; pausedAt = sec * 1000; renderFrame(sec); }
+function frame(now) {
+  if (playing) renderFrame(((now - start) / 1000) % window.DURATION);
+  requestAnimationFrame(frame);
+}
+playBtn.onclick = () => {
+  playing = !playing;
+  if (playing) start = performance.now() - pausedAt; else pausedAt = performance.now() - start;
+  playBtn.textContent = playing ? '정지' : '재생';
+};
+document.querySelector('#restart').onclick = () => { seek(0); if (!playing) { playing = true; playBtn.textContent = '정지'; } };
+renderFrame(0);
+requestAnimationFrame(frame);
+document.fonts && document.fonts.ready.then(() => renderFrame(playing ? ((performance.now() - start) / 1000) % window.DURATION : pausedAt / 1000));
+</script>
+</body>
+</html>

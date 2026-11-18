@@ -1,5 +1,11 @@
 # Update Log
 
+## 2026-11-19
+* **Creation**: [JavaScript Promise와 async/await](/js-promise-async-await.md) — "Promise가 Wrapper로 결과를 순차 전달하는 형태가 맞나?" STE 페이지를 `pages/js-promise-async-await.html`로 넣었다.
+* **Creation**: [JavaScript 이벤트 루프와 마이크로태스크](/js-event-loop.md) — "setTimeout이 왜 나중에 출력되고 Promise.resolve()는 무엇을 하나?" 외 후속 질문 2개(Node 예측 문제, process.nextTick). 이벤트 루프 애니메이션은 위 페이지에 있다.
+* **Creation**: [Netty EventLoop와 채널](/netty-eventloop-channel.md) — "네티는 Node와 같은 구조인가?" 외 후속 질문 5개(EventLoop N개와 worker, Spring의 worker 등록, 채널 수명, Reactor Netty 구조, 그룹 1개인 이유). STE 애니메이션 페이지를 `pages/netty-eventloop-channel.html`로 넣었다.
+* **Creation**: [Tomcat NIO와 Netty의 스레드 모델](/tomcat-nio-vs-netty-threading.md) — "MVC에서 keep-alive 연결이 이전 스레드에 묶여 있나?" 비교 섹션은 Netty 페이지에 있다.
+
 ## 2026-11-17
 * **Creation**: [ClickHouse 동작 원리와 MergeTree](/clickhouse-mergetree.md) — "ClickHouse는 무엇이고 어떻게 동작하나요?" 외 후속 질문 1개(STE로 HTML 정리). STE 애니메이션 페이지를 `pages/clickhouse-mergetree.html`로 넣었다.
 * **Creation**: [행 지향·열 지향·wide-column 저장 방식](/db-row-vs-column-storage.md) — "Mysql의 행지향과 nosql의 열지향의 저장과 읽기 방식 그리고 그렇게 처리할 수 있는 이유를 시각적으로 보여주세요." 인터랙티브 페이지를 `pages/db-row-vs-column-storage.html`로 넣었다.

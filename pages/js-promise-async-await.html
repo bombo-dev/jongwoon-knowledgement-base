@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Promise와 async/await</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* Layout: 헤더(제목·용어) → 판정 → then 체인 canvas 플레이어 → 코드 3종 비교 → Kotlin 대응표 → 예측 문제 → 함정 표 → 다음 주제. 상태 색(pending·fulfilled·rejected)을 페이지 전체에서 같은 의미로 쓴다. */
+:root {
+  --bg: #f1f2f5;
+  --surface: #ffffff;
+  --ink: #141821;
+  --muted: #566074;
+  --line: #d4d9e2;
+  --code-bg: #f5f6f9;
+  --accent: #2d5bd3;
+  --pending: #c98a0b;
+  --ok: #1f9a68;
+  --err: #cf3b35;
+  --on-state: #ffffff;
+  --font-ui: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1218; --surface: #171b23; --ink: #e7eaf0; --muted: #9aa4b5; --line: #2c333f; --code-bg: #12161d;
+    --accent: #7ea2ff; --pending: #e3a92e; --ok: #3fbf8a; --err: #ff6f69; --on-state: #0f1218;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1218; --surface: #171b23; --ink: #e7eaf0; --muted: #9aa4b5; --line: #2c333f; --code-bg: #12161d;
+  --accent: #7ea2ff; --pending: #e3a92e; --ok: #3fbf8a; --err: #ff6f69; --on-state: #0f1218;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 16px; line-height: 1.7; }
+.wrap { max-width: 1040px; margin: 0 auto; padding-inline: 20px; padding-block: 0 64px; display: grid; gap: 48px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.3; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 44px); letter-spacing: -.01em; }
+h2 { font-size: 24px; }
+h3 { font-size: 17px; }
+p { margin: 0; }
+code, pre { font-family: var(--font-mono); }
+code { font-size: .9em; background: var(--code-bg); border: 1px solid var(--line); padding: 0 .3em; border-radius: 4px; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.6; margin: 0; }
+pre code { background: none; border: 0; padding: 0; }
+section { display: grid; gap: 16px; min-width: 0; }
+.prose { display: grid; gap: 12px; max-width: 70ch; min-width: 0; }
+.prose ul, .prose ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.lead { color: var(--muted); font-size: 18px; max-width: 62ch; }
+
+.top { padding-block: 44px 0; display: grid; gap: 16px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--code-bg); }
+td code, th code { white-space: nowrap; }
+
+.state { display: inline-block; font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--on-state); }
+.state.p { background: var(--pending); } .state.f { background: var(--ok); } .state.r { background: var(--err); }
+
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.card .tag { font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .06em; }
+.card.yes .tag { color: var(--ok); } .card.fix .tag { color: var(--err); }
+.card ol, .card ul { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+.oneline { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; font-size: 18px; font-weight: 600; max-width: 62ch; }
+
+.player { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; }
+canvas { width: 100%; max-width: 100%; height: auto; aspect-ratio: 16/9; display: block; border-radius: 6px; }
+#status { min-height: 3.4em; font-size: 15px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--code-bg); color: var(--ink); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--on-state); border-color: var(--accent); }
+.steps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.steps button { font-size: 13px; padding: 3px 10px; }
+.steps button[aria-current="step"] { background: var(--accent); color: var(--on-state); border-color: var(--accent); }
+
+.code3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.code3 > div { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.code3 h3 { font-family: var(--font-mono); font-size: 14px; }
+
+.quiz { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 14px; }
+.quiz-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.quiz input { font-family: var(--font-mono); font-size: 15px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--code-bg); color: var(--ink); width: 14ch; }
+#quiz-result { font-size: 15px; }
+#quiz-explain { display: grid; gap: 6px; }
+#quiz-explain ol { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <p class="eyebrow">풀스택 · 만들면서 배우기 · 01</p>
+  <h1>Promise와 async/await</h1>
+  <p class="lead">Promise는 비동기 작업의 결과 값을 나타내는 객체이다. 이 페이지는 사용자의 이해를 판정하고, then 체인이 결과 값을 전달하는 순서를 보여 준다.</p>
+
+  <h2 style="font-size:18px">용어</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>대상</th><th>정한 이름</th><th>쓰지 않는 이름</th></tr></thead>
+      <tbody>
+        <tr><td>나중에 끝나는 작업 (네트워크 요청, 파일 읽기, 타이머)</td><td>비동기 작업</td><td>-</td></tr>
+        <tr><td>비동기 작업의 결과를 나타내는 객체</td><td>Promise</td><td>Wrapper</td></tr>
+        <tr><td>비동기 작업이 만든 값</td><td>결과 값</td><td>data</td></tr>
+        <tr><td><code>then</code>·<code>catch</code>에 넘기는 함수</td><td>콜백</td><td>-</td></tr>
+        <tr><td><code>then</code>을 이어 쓴 코드</td><td>then 체인</td><td>-</td></tr>
+        <tr><td>Promise의 상태 3개</td><td><span class="state p">pending</span> <span class="state f">fulfilled</span> <span class="state r">rejected</span></td><td>-</td></tr>
+        <tr><td>동기 코드를 실행하는 곳</td><td>콜 스택</td><td>-</td></tr>
+        <tr><td><code>then</code> 콜백과 <code>await</code> 다음 코드가 기다리는 큐</td><td>마이크로태스크 큐</td><td>microtask queue</td></tr>
+        <tr><td><code>setTimeout</code> 콜백과 I/O 콜백이 기다리는 큐</td><td>태스크 큐</td><td>macrotask queue</td></tr>
+        <tr><td>큐에서 콜백을 꺼내 콜 스택에 올리는 반복 구조</td><td>이벤트 루프</td><td>-</td></tr>
+        <tr><td>시간을 재는 곳 (브라우저 Web API, Node libuv)</td><td>타이머</td><td>-</td></tr>
+      </tbody>
+    </table>
+  </div>
+</header>
+
+<section aria-labelledby="h-verdict">
+  <p class="eyebrow">판정</p>
+  <h2 id="h-verdict">“Promise가 비동기 작업을 Wrapper로 감싸서 결과 값을 순차 전달한다”</h2>
+  <p class="oneline">절반은 맞다. 결과 값을 담고 then 체인으로 전달하는 부분은 맞다. async/await와의 관계는 반대이다.</p>
+  <div class="verdict">
+    <div class="card yes">
+      <p class="tag">맞는 부분</p>
+      <ul>
+        <li>Promise는 결과 값을 담는 객체이다. 결과 값이 아직 없어도, 코드는 Promise를 변수에 저장하고 함수에 넘긴다.</li>
+        <li>then 체인은 결과 값을 다음 콜백에 순서대로 전달한다. 콜백이 return한 값이 다음 콜백의 인자가 된다.</li>
+      </ul>
+    </div>
+    <div class="card fix">
+      <p class="tag">고칠 부분</p>
+      <ol>
+        <li><strong>관계가 반대이다.</strong> Promise가 async를 감싸지 않는다. async/await가 Promise 위에 만든 문법이다. async 함수는 항상 Promise를 반환한다. <code>await</code>는 Promise에서 결과 값을 꺼낸다.</li>
+        <li><strong>Promise는 콜백을 없애지 않는다.</strong> 코드는 여전히 <code>then</code>에 콜백을 넘긴다. Promise가 바꾸는 것은 콜백을 붙이는 위치이다. 콜백 안에 콜백을 넣지 않고, 체인에 한 줄씩 붙인다.</li>
+        <li><strong>Promise는 작업을 비동기로 만들지 않는다.</strong> <code>new Promise(fn)</code>의 <code>fn</code>은 바로 실행된다. 나중에 실행되는 것은 <code>then</code>의 콜백이다.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="prose">
+    <p>Promise의 상태는 <span class="state p">pending</span>에서 시작한다. 상태는 <span class="state f">fulfilled</span>나 <span class="state r">rejected</span>로 한 번만 바뀐다. 상태가 바뀐 뒤에는 다시 바뀌지 않는다.</p>
+  </div>
+</section>
+
+<section aria-labelledby="h-flow">
+  <p class="eyebrow">흐름</p>
+  <h2 id="h-flow">then 체인이 결과 값을 전달하는 순서</h2>
+  <pre><code>fetch('/api/users/1')            // Promise A
+  .then(res =&gt; res.json())      // Promise B
+  .then(user =&gt; render(user))   // Promise C
+  .catch(err =&gt; showError(err));</code></pre>
+  <div class="player">
+    <canvas id="stage" aria-describedby="status"></canvas>
+    <p id="status" aria-live="polite"></p>
+    <ol class="steps" id="steps"></ol>
+    <div class="controls">
+      <button id="play" class="primary">정지</button>
+      <button id="restart">처음부터 재생</button>
+    </div>
+  </div>
+  <div class="prose">
+    <p>핵심은 2개이다.</p>
+    <ul>
+      <li><code>then</code>은 콜백을 바로 실행하지 않는다. <code>then</code>은 콜백을 등록하고 새 Promise를 반환한다.</li>
+      <li>콜백이 Promise를 return하면, 다음 콜백은 그 Promise의 결과 값을 받는다. 그래서 <code>res.json()</code> 다음 콜백이 Promise가 아닌 <code>user</code> 객체를 받는다.</li>
+    </ul>
+  </div>
+</section>
+
+<section aria-labelledby="h-compare">
+  <p class="eyebrow">비교</p>
+  <h2 id="h-compare">같은 작업을 3가지 방식으로 쓴 코드</h2>
+  <div class="prose"><p>작업: 사용자를 조회한다. 그 사용자의 주문을 조회한다. 주문을 화면에 그린다.</p></div>
+  <div class="code3">
+    <div>
+      <h3>콜백</h3>
+<pre><code>getUser(1, (err, user) =&gt; {
+  if (err) return handle(err);
+  getOrders(user.id, (err, orders) =&gt; {
+    if (err) return handle(err);
+    render(orders);
+  });
+});</code></pre>
+    </div>
+    <div>
+      <h3>Promise</h3>
+<pre><code>getUser(1)
+  .then(user =&gt; getOrders(user.id))
+  .then(orders =&gt; render(orders))
+  .catch(handle);</code></pre>
+    </div>
+    <div>
+      <h3>async/await</h3>
+<pre><code>async function load() {
+  try {
+    const user = await getUser(1);
+    const orders = await getOrders(user.id);
+    render(orders);
+  } catch (err) {
+    handle(err);
+  }
+}</code></pre>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>기준</th><th>콜백</th><th>Promise</th><th>async/await</th></tr></thead>
+      <tbody>
+        <tr><td>단계가 늘어나면</td><td>들여쓰기가 깊어진다</td><td>체인이 한 줄 늘어난다</td><td>코드가 한 줄 늘어난다</td></tr>
+        <tr><td>에러를 처리하는 위치</td><td>단계마다 <code>if (err)</code></td><td>끝의 <code>catch</code> 하나</td><td><code>try/catch</code> 하나</td></tr>
+        <tr><td>결과 값을 받는 방법</td><td>콜백의 인자</td><td>콜백의 인자</td><td>변수 (<code>const user</code>)</td></tr>
+        <tr><td>실제 동작</td><td colspan="3">Promise와 async/await는 같은 then 체인으로 동작한다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>async/await를 기본으로 쓰세요. 다음 경우에는 Promise API를 직접 쓰세요.</p>
+    <ul>
+      <li>독립된 요청을 동시에 보낼 때: <code>Promise.all</code></li>
+      <li>가장 먼저 끝난 결과 값만 쓸 때: <code>Promise.race</code>, <code>Promise.any</code></li>
+      <li>콜백 방식 API를 Promise로 바꿀 때: <code>new Promise((resolve, reject) =&gt; …)</code></li>
+    </ul>
+  </div>
+</section>
+
+<section aria-labelledby="h-kotlin">
+  <p class="eyebrow">BE 대응</p>
+  <h2 id="h-kotlin">Kotlin·Java에서 이미 아는 것과 맞춰 보기</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>JavaScript</th><th>Java <code>CompletableFuture</code></th><th>Kotlin coroutine</th></tr></thead>
+      <tbody>
+        <tr><td><code>Promise&lt;T&gt;</code></td><td><code>CompletableFuture&lt;T&gt;</code></td><td><code>Deferred&lt;T&gt;</code></td></tr>
+        <tr><td><code>.then(x =&gt; 값)</code></td><td><code>thenApply</code></td><td>-</td></tr>
+        <tr><td><code>.then(x =&gt; Promise)</code></td><td><code>thenCompose</code></td><td>-</td></tr>
+        <tr><td><code>.catch(fn)</code></td><td><code>exceptionally</code></td><td><code>try/catch</code></td></tr>
+        <tr><td><code>Promise.all([...])</code></td><td><code>CompletableFuture.allOf</code></td><td><code>awaitAll()</code></td></tr>
+        <tr><td><code>async function</code></td><td>-</td><td><code>suspend fun</code></td></tr>
+        <tr><td><code>await p</code></td><td><code>join()</code> (스레드를 막는다)</td><td><code>deferred.await()</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>다른 점 3개를 기억하세요.</p>
+    <ol>
+      <li>JavaScript는 코드를 스레드 1개에서 실행한다. <code>await</code>는 스레드를 막지 않는다. <code>await</code>는 그 async 함수만 멈춘다.</li>
+      <li><code>then</code> 하나가 <code>thenApply</code>와 <code>thenCompose</code>를 모두 처리한다. 콜백이 Promise를 return하면, <code>then</code>이 그 Promise를 자동으로 펼친다.</li>
+      <li>Promise는 만들어질 때 작업을 시작한다. <code>fetch()</code>를 호출하면, <code>await</code>를 쓰기 전에 요청이 나간다.</li>
+    </ol>
+  </div>
+</section>
+
+<section aria-labelledby="h-quiz">
+  <p class="eyebrow">직접 예측</p>
+  <h2 id="h-quiz">출력 순서를 예측하세요</h2>
+  <div class="quiz">
+<pre><code>console.log('A');
+setTimeout(() =&gt; console.log('B'), 0);
+Promise.resolve().then(() =&gt; console.log('C'));
+new Promise(resolve =&gt; { console.log('D'); resolve(); });
+console.log('E');</code></pre>
+    <div class="quiz-row">
+      <label for="quiz-input">예측한 순서</label>
+      <input id="quiz-input" type="text" placeholder="예: ABCDE" autocomplete="off" spellcheck="false">
+      <button id="quiz-check" class="primary">정답 확인</button>
+    </div>
+    <p id="quiz-result" aria-live="polite"></p>
+    <div id="quiz-explain" hidden>
+      <ol>
+        <li><code>A</code>: 동기 코드이다. 바로 출력된다.</li>
+        <li><code>D</code>: <code>new Promise</code>의 함수는 바로 실행된다. 동기 코드와 같다.</li>
+        <li><code>E</code>: 동기 코드이다. 바로 출력된다.</li>
+        <li><code>C</code>: <code>then</code> 콜백은 마이크로태스크 큐에 들어간다. 콜 스택이 비면, 이벤트 루프가 마이크로태스크 큐를 먼저 실행한다.</li>
+        <li><code>B</code>: <code>setTimeout</code> 콜백은 태스크 큐에 들어간다. 마이크로태스크 큐가 비면, 이벤트 루프가 태스크 큐를 실행한다.</li>
+      </ol>
+      <p>아래 "이벤트 루프" 섹션의 애니메이션이 이 순서를 한 줄씩 보여 준다.</p>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="h-loop">
+  <p class="eyebrow">이벤트 루프</p>
+  <h2 id="h-loop">어떤 작업이 어디로 가고, 무엇을 먼저 처리하는가</h2>
+  <div class="prose">
+    <p>이벤트 루프는 다음 4단계를 반복한다.</p>
+    <ol>
+      <li>콜 스택이 빌 때까지 동기 코드를 실행한다.</li>
+      <li>마이크로태스크 큐가 빌 때까지 콜백을 모두 실행한다. 실행 중에 새로 들어온 콜백도 이 단계에서 실행한다.</li>
+      <li>태스크 큐에서 콜백 1개를 꺼내 실행한다.</li>
+      <li>2단계로 돌아간다.</li>
+    </ol>
+  </div>
+  <div class="player">
+    <canvas id="loop-stage" aria-describedby="loop-status"></canvas>
+    <p id="loop-status" aria-live="polite"></p>
+    <ol class="steps" id="loop-steps"></ol>
+    <div class="controls">
+      <button id="loop-play" class="primary">정지</button>
+      <button id="loop-restart">처음부터 재생</button>
+    </div>
+  </div>
+
+  <h3>작업이 들어가는 곳 (Node 기준)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>코드</th><th>들어가는 곳</th><th>실행 순서</th></tr></thead>
+      <tbody>
+        <tr><td>동기 코드, <code>new Promise</code>의 executor</td><td>콜 스택</td><td>0 (바로)</td></tr>
+        <tr><td><code>process.nextTick(cb)</code></td><td>nextTick 큐 (Node 전용)</td><td>1</td></tr>
+        <tr><td><code>.then</code>, <code>.catch</code>, <code>.finally</code>, <code>await</code> 다음 코드, <code>queueMicrotask</code></td><td>마이크로태스크 큐</td><td>2</td></tr>
+        <tr><td><code>setTimeout</code>, <code>setInterval</code></td><td>태스크 큐 (timers 단계)</td><td>3</td></tr>
+        <tr><td>파일·네트워크 I/O 콜백</td><td>태스크 큐 (poll 단계)</td><td>3</td></tr>
+        <tr><td><code>setImmediate</code></td><td>태스크 큐 (check 단계)</td><td>3</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    <p>다음 3개를 기억하세요.</p>
+    <ul>
+      <li><code>await</code>를 만나면, async 함수가 멈춘다. <code>await</code> 다음 코드는 마이크로태스크 큐에 들어간다.</li>
+      <li>마이크로태스크가 계속 새 마이크로태스크를 만들면, 태스크 큐가 실행되지 않는다. 서버는 이 동안 요청을 처리하지 못한다.</li>
+      <li>메인 모듈에서는 <code>setTimeout(cb, 0)</code>과 <code>setImmediate</code>의 순서가 정해지지 않는다. I/O 콜백 안에서는 <code>setImmediate</code>가 먼저 실행된다.</li>
+    </ul>
+  </div>
+
+  <h3>process.nextTick</h3>
+  <div class="prose">
+    <p><code>process.nextTick(cb)</code>는 동기 코드가 아니다. <code>process.nextTick</code>은 cb를 nextTick 큐에 넣고 바로 반환한다. 콜 스택이 비면, Node가 nextTick 큐를 마이크로태스크 큐보다 먼저 실행한다.</p>
+<pre><code>console.log('A');
+process.nextTick(() =&gt; console.log('tick'));
+Promise.resolve().then(() =&gt; console.log('promise'));
+console.log('B');
+// A → B → tick → promise</code></pre>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>이름</th><th>이름에서 받는 인상</th><th>실제 실행 시점</th></tr></thead>
+        <tbody>
+          <tr><td><code>process.nextTick</code></td><td>다음 루프 회차</td><td>콜 스택이 빈 직후. 가장 먼저 실행된다.</td></tr>
+          <tr><td><code>setImmediate</code></td><td>바로</td><td>태스크 큐의 check 단계. 마이크로태스크보다 늦다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li>라이브러리는 <code>process.nextTick</code>으로 이벤트 emit을 미룬다. 호출한 코드가 listener를 등록할 시간을 얻는다.</li>
+      <li>애플리케이션 코드에서 콜백을 미루려면, <code>queueMicrotask</code>나 Promise를 쓰세요. 브라우저와 Node가 같게 동작한다.</li>
+      <li>경고: nextTick 콜백 안에서 nextTick을 계속 호출하지 마세요. 마이크로태스크와 I/O가 실행되지 않는다.</li>
+    </ul>
+  </div>
+
+  <h3>확인 문제: 출력 순서를 예측하세요 (Node)</h3>
+  <div class="quiz">
+<pre><code>console.log(1);
+setTimeout(() =&gt; console.log(2));
+Promise.resolve().then(() =&gt; {
+  console.log(3);
+  setTimeout(() =&gt; console.log(4));
+});
+process.nextTick(() =&gt; console.log(5));
+(async () =&gt; {
+  console.log(6);
+  await null;
+  console.log(7);
+})();
+console.log(8);</code></pre>
+    <div class="quiz-row">
+      <label for="node-quiz-input">예측한 순서</label>
+      <input id="node-quiz-input" type="text" placeholder="예: 12345678" autocomplete="off" spellcheck="false">
+      <button id="node-quiz-check" class="primary">정답 확인</button>
+    </div>
+    <p id="node-quiz-result" aria-live="polite"></p>
+    <div id="node-quiz-explain" hidden>
+      <ol>
+        <li>콜 스택: <code>1</code>, <code>6</code>, <code>8</code>이 출력된다. async 함수는 <code>await</code> 전까지 동기 코드이다.</li>
+        <li>nextTick 큐: <code>5</code>가 출력된다. Node는 nextTick 큐를 마이크로태스크 큐보다 먼저 실행한다.</li>
+        <li>마이크로태스크 큐: <code>3</code>이 출력된다. 이 콜백이 타이머에 4 콜백을 등록한다.</li>
+        <li>마이크로태스크 큐: <code>7</code>이 출력된다. <code>await null</code> 다음 코드이다.</li>
+        <li>태스크 큐: <code>2</code>가 출력된다. 먼저 등록한 타이머이다.</li>
+        <li>태스크 큐: <code>4</code>가 출력된다. 마이크로태스크 안에서 등록한 타이머이다.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="h-traps">
+  <p class="eyebrow">함정</p>
+  <h2 id="h-traps">제품을 만들 때 자주 만나는 실수</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>코드</th><th>결과</th><th>조치</th></tr></thead>
+      <tbody>
+        <tr><td><code>.then(x =&gt; { getOrders(x) })</code></td><td>다음 콜백이 <code>undefined</code>를 받는다. 중괄호 블록은 값을 return하지 않는다.</td><td><code>return getOrders(x)</code>를 쓰세요.</td></tr>
+        <tr><td>독립된 요청 2개에 <code>await</code>를 차례로 쓴다</td><td>두 요청의 시간이 더해진다.</td><td><code>await Promise.all([a(), b()])</code>를 쓰세요.</td></tr>
+        <tr><td><code>items.forEach(async i =&gt; …)</code></td><td><code>forEach</code>는 콜백의 Promise를 기다리지 않는다. 다음 코드가 먼저 실행된다.</td><td>순서가 필요하면, <code>for...of</code>와 <code>await</code>를 쓰세요. 순서가 필요 없으면, <code>Promise.all(items.map(...))</code>을 쓰세요.</td></tr>
+        <tr><td><code>catch</code>가 없는 Promise</td><td>rejected가 되면, 브라우저가 unhandled rejection 경고를 낸다. 화면은 에러를 보여 주지 않는다.</td><td>체인 끝에 <code>catch</code>를 붙이세요. async 함수에는 <code>try/catch</code>를 쓰세요.</td></tr>
+        <tr><td><code>fetch</code>가 HTTP 404, 500을 받는다</td><td>Promise는 fulfilled가 된다. <code>fetch</code>는 네트워크 실패일 때만 rejected가 된다.</td><td><code>res.ok</code>를 확인하세요. <code>res.ok</code>가 false이면, 에러를 throw하세요.</td></tr>
+        <tr><td><code>useEffect(async () =&gt; …)</code></td><td>React는 effect의 반환값을 cleanup 함수로 쓴다. async 함수는 Promise를 반환한다.</td><td>effect 안에 async 함수를 선언하세요. 그 함수를 effect 안에서 호출하세요.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="h-next">
+  <p class="eyebrow">다음 주제</p>
+  <h2 id="h-next">만들면서 채울 JS·TS 핵심</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>순서</th><th>주제</th><th>제품에서 만나는 순간</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Promise와 async/await</td><td>API를 호출한다. 로딩 상태와 에러 상태를 그린다.</td></tr>
+        <tr><td>2</td><td>참조와 불변성</td><td>React state를 바꿨는데 화면이 그대로이다. React는 참조가 바뀔 때만 다시 그린다.</td></tr>
+        <tr><td>3</td><td>클로저</td><td>hook 콜백이 이전 state 값을 읽는다 (stale closure).</td></tr>
+        <tr><td>4</td><td>TypeScript 타입 좁히기</td><td>API 응답을 union type으로 받고, <code>if</code>로 경우를 나눈다.</td></tr>
+        <tr><td>5</td><td>모듈과 번들러</td><td><code>import</code>가 실패한다. 환경 변수가 브라우저에서 보이지 않는다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<script>
+// 용어표의 "정한 이름"을 이 상수에서 읽는다. canvas·상태 문구·단계 버튼이 같은 이름을 쓴다.
+const P = 'pending', F = 'fulfilled', R = 'rejected';
+const STEPS = [
+  { name: 'fetch 호출', states: [P, null, null], status: '1. fetch 호출. fetch가 Promise A를 바로 반환한다. 네트워크 응답은 아직 오지 않았다. Promise A의 상태는 pending이다.' },
+  { name: 'then 등록', states: [P, P, P], status: '2. then 등록. then 2개가 바로 실행된다. 각 then은 콜백을 등록한다. 각 then은 새 Promise를 반환한다 (Promise B, Promise C).' },
+  { name: '대기', states: [P, P, P], status: '3. 대기. 응답이 오기 전에는 콜백이 실행되지 않는다. JavaScript는 다음 코드를 계속 실행한다.' },
+  { name: 'Promise A 이행', states: [F, P, P], active: 1, move: { from: 'A', to: 1, label: 'Response' }, status: '4. Promise A 이행. 응답이 도착한다. Promise A가 fulfilled로 바뀐다. 첫 번째 콜백이 결과 값 Response를 받는다.' },
+  { name: '콜백이 Promise를 return', states: [F, P, P], active: 1, move: { from: 1, to: 'B', label: 'res.json()' }, status: '5. 콜백이 Promise를 return. 첫 번째 콜백이 res.json()의 Promise를 return한다. Promise B는 그 Promise가 끝날 때까지 pending이다.' },
+  { name: 'Promise B 이행', states: [F, F, P], active: 2, move: { from: 'B', to: 2, label: 'user' }, status: '6. Promise B 이행. JSON 파싱이 끝난다. Promise B가 fulfilled로 바뀐다. 두 번째 콜백이 결과 값 user를 받는다.' },
+  { name: 'Promise C 이행', states: [F, F, F], active: 2, move: { from: 2, to: 'C', label: 'undefined' }, status: '7. Promise C 이행. 두 번째 콜백은 값을 return하지 않는다. Promise C는 결과 값 undefined로 fulfilled가 된다.' },
+  { name: '거부 경로', states: [F, R, R], active: 3, skip: 2, move: { from: 'B', to: 3, label: 'Error' }, status: '8. 거부 경로. JSON 파싱이 실패하면, Promise B가 rejected로 바뀐다. 두 번째 콜백은 실행되지 않는다. catch 콜백이 Error를 받는다.' },
+];
+const VALUES = { [F]: ['Response', 'user', 'undefined'], [R]: ['Error', 'Error', 'Error'] };
+const BOXES = [
+  { code: "fetch('/api/users/1')", x: 220, y: 150 },
+  { code: '.then(res => res.json())', x: 640, y: 150 },
+  { code: '.then(user => render(user))', x: 1060, y: 150 },
+  { code: '.catch(err => showError(err))', x: 1060, y: 470 },
+];
+const CHIPS = { A: { x: 220, y: 310 }, B: { x: 640, y: 310 }, C: { x: 1060, y: 310 } };
+const STEP_SEC = 3.6;
+window.DURATION = STEPS.length * STEP_SEC;
+const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const W = 1280, H = 720;
+const canvas = document.querySelector('#stage');
+const ctx = canvas.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+canvas.width = W * dpr; canvas.height = H * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const MONO = "'IBM Plex Mono', ui-monospace, Menlo, monospace";
+const SANS = "'IBM Plex Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif";
+const statusEl = document.querySelector('#status');
+const stateColor = (s) => s === F ? css('--ok') : s === R ? css('--err') : css('--pending');
+
+function wrapText(text, x, y, maxWidth, lineHeight) {
+  const units = text.includes(' ') ? text.split(' ') : [...text];
+  const sep = text.includes(' ') ? ' ' : '';
+  let line = '';
+  for (const unit of units) {
+    const next = line ? line + sep + unit : unit;
+    if (ctx.measureText(next).width > maxWidth && line) { ctx.fillText(line, x, y); line = unit; y += lineHeight; }
+    else line = next;
+  }
+  ctx.fillText(line, x, y);
+}
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function arrow(x1, y1, x2, y2, color, width) {
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 12 * Math.cos(a), y2 - 12 * Math.sin(a)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - 16 * Math.cos(a - 0.45), y2 - 16 * Math.sin(a - 0.45));
+  ctx.lineTo(x2 - 16 * Math.cos(a + 0.45), y2 - 16 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill();
+}
+// 이동 경로의 끝점: 박스는 아래쪽 가운데, Promise는 위쪽 가운데
+function anchor(key, end) {
+  if (typeof key === 'number') { const b = BOXES[key]; return key === 3 ? [b.x - 180, b.y] : [b.x, b.y + 45]; }
+  const c = CHIPS[key]; return end ? [c.x, c.y - 30] : [c.x + (key === "B" ? 60 : 155), c.y];
+}
+
+function renderFrame(t) {
+  t = Math.max(0, t);
+  const i = Math.min(Math.floor(t / STEP_SEC), STEPS.length - 1);
+  const step = STEPS[i];
+  const raw = Math.min((t - i * STEP_SEC) / STEP_SEC, 1);
+  const prog = REDUCE ? 1 : Math.min(raw / 0.6, 1);
+  const ease = 1 - Math.pow(1 - prog, 3);
+
+  ctx.fillStyle = css('--surface'); ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  // then 체인의 연결선
+  ctx.setLineDash([6, 6]);
+  arrow(400, 150, 458, 150, css('--line'), 3);
+  arrow(820, 150, 878, 150, css('--line'), 3);
+  ctx.setLineDash([]);
+
+  BOXES.forEach((b, k) => {
+    const isActive = step.active === k;
+    const skipped = step.skip === k;
+    roundRect(b.x - 180, b.y - 45, 360, 90, 10);
+    ctx.fillStyle = css('--code-bg'); ctx.fill();
+    ctx.lineWidth = isActive ? 4 : 2;
+    ctx.strokeStyle = isActive ? css('--accent') : css('--line'); ctx.stroke();
+    ctx.globalAlpha = skipped ? 0.35 : 1;
+    ctx.fillStyle = css("--ink"); ctx.font = `600 18px ${MONO}`;
+    ctx.fillText(b.code, b.x, b.y);
+    ctx.globalAlpha = 1;
+    if (skipped) { ctx.fillStyle = css('--err'); ctx.font = `600 20px ${SANS}`; ctx.fillText('실행되지 않음', b.x, b.y - 66); }
+  });
+
+  ['A', 'B', 'C'].forEach((key, k) => {
+    const s = step.states[k];
+    if (!s) return;
+    const c = CHIPS[key];
+    roundRect(c.x - 155, c.y - 30, 310, 60, 30);
+    ctx.fillStyle = stateColor(s); ctx.fill();
+    ctx.fillStyle = css('--on-state'); ctx.font = `600 22px ${MONO}`;
+    ctx.fillText(`Promise ${key} · ${s}`, c.x, c.y);
+    ctx.fillStyle = css('--muted'); ctx.font = `400 20px ${SANS}`;
+    ctx.fillText(s === P ? '결과 값: 아직 없음' : `결과 값: ${VALUES[s][k]}`, c.x, c.y + 52);
+  });
+
+  if (step.move) {
+    const [x1, y1] = anchor(step.move.from, false);
+    const [x2, y2] = anchor(step.move.to, true);
+    arrow(x1, y1, x2, y2, css('--accent'), 3);
+    const x = x1 + (x2 - x1) * ease, y = y1 + (y2 - y1) * ease;
+    ctx.font = `600 20px ${MONO}`;
+    const w = ctx.measureText(step.move.label).width + 28;
+    roundRect(x - w / 2, y - 20, w, 40, 8);
+    ctx.fillStyle = css('--accent'); ctx.fill();
+    ctx.fillStyle = css('--on-state'); ctx.fillText(step.move.label, x, y);
+  }
+
+  ctx.fillStyle = css('--muted'); ctx.font = `600 20px ${MONO}`; ctx.textAlign = 'left';
+  ctx.fillText(`${i + 1} / ${STEPS.length} · ${step.name}`, 40, 46);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = css('--ink'); ctx.font = `400 26px ${SANS}`;
+  wrapText(step.status, W / 2, 610, W - 160, 38);
+
+  if (statusEl.textContent !== step.status) {
+    statusEl.textContent = step.status;
+    stepButtons.forEach((btn, k) => { if (k === i) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current'); });
+  }
+}
+window.renderFrame = renderFrame;
+
+const stepsEl = document.querySelector('#steps');
+const stepButtons = STEPS.map((s, k) => {
+  const li = document.createElement('li');
+  const btn = document.createElement('button');
+  btn.textContent = `${k + 1}. ${s.name}`;
+  btn.onclick = () => seek(k * STEP_SEC + 0.01);
+  li.appendChild(btn); stepsEl.appendChild(li);
+  return btn;
+});
+
+let playing = !REDUCE, start = performance.now(), pausedAt = 0;
+const playBtn = document.querySelector('#play');
+playBtn.textContent = playing ? '정지' : '재생';
+function seek(sec) {
+  start = performance.now() - sec * 1000; pausedAt = sec * 1000;
+  renderFrame(sec);
+}
+function frame(now) {
+  if (playing) renderFrame(((now - start) / 1000) % window.DURATION);
+  requestAnimationFrame(frame);
+}
+playBtn.onclick = () => {
+  playing = !playing;
+  if (playing) start = performance.now() - pausedAt; else pausedAt = performance.now() - start;
+  playBtn.textContent = playing ? '정지' : '재생';
+};
+document.querySelector('#restart').onclick = () => { seek(0); if (!playing) { playing = true; playBtn.textContent = '정지'; } };
+renderFrame(0);
+requestAnimationFrame(frame);
+document.fonts && document.fonts.ready.then(() => renderFrame(playing ? ((performance.now() - start) / 1000) % window.DURATION : pausedAt / 1000));
+
+// 예측 문제
+const ANSWER = 'ADECB';
+document.querySelector('#quiz-check').onclick = () => {
+  const guess = document.querySelector('#quiz-input').value.toUpperCase().replace(/[^A-E]/g, '');
+  const result = document.querySelector('#quiz-result');
+  result.textContent = guess === ANSWER
+    ? '정답. 출력 순서는 A D E C B이다.'
+    : `오답. 입력한 순서는 ${guess ? guess.split('').join(' ') : '(없음)'}이다. 정답은 A D E C B이다. 아래 설명을 읽으세요.`;
+  result.style.color = guess === ANSWER ? 'var(--ok)' : 'var(--err)';
+  document.querySelector('#quiz-explain').hidden = false;
+};
+
+// Node 확인 문제
+document.querySelector('#node-quiz-check').onclick = () => {
+  const NODE_ANSWER = '16853724';
+  const guess = document.querySelector('#node-quiz-input').value.replace(/[^1-8]/g, '');
+  const result = document.querySelector('#node-quiz-result');
+  const spaced = (s) => s.split('').join(' ');
+  result.textContent = guess === NODE_ANSWER
+    ? `정답. 출력 순서는 ${spaced(NODE_ANSWER)}이다.`
+    : `오답. 입력한 순서는 ${guess ? spaced(guess) : '(없음)'}이다. 정답은 ${spaced(NODE_ANSWER)}이다. 아래 설명을 읽으세요.`;
+  result.style.color = guess === NODE_ANSWER ? 'var(--ok)' : 'var(--err)';
+  document.querySelector('#node-quiz-explain').hidden = false;
+};
+</script>
+
+<script>
+// 이벤트 루프 애니메이션. 이름은 용어표의 "정한 이름"을 이 상수에서 읽는다.
+(() => {
+  const NAMES = { stack: '콜 스택', timer: '타이머', micro: '마이크로태스크 큐', task: '태스크 큐', console: '콘솔 출력', code: '코드' };
+  const CODE = [
+    "console.log('A');",
+    "setTimeout(() => console.log('B'), 0);",
+    "Promise.resolve().then(() => console.log('C'));",
+    "new Promise(resolve => { console.log('D'); resolve(); });",
+    "console.log('E');",
+  ];
+  const STEPS = [
+    { name: 'A 출력', line: 0, stack: ["console.log('A')"], timer: [], micro: [], task: [], out: 'A', move: ['stack', 'console', 'A'],
+      status: "1. A 출력. console.log('A')는 동기 코드이다. 콜 스택에서 바로 실행된다." },
+    { name: 'setTimeout 등록', line: 1, stack: ['setTimeout(...)'], timer: ['B 콜백 · 0ms'], micro: [], task: [], out: 'A', move: ['stack', 'timer', 'B 콜백'],
+      status: '2. setTimeout 등록. setTimeout이 타이머에 B 콜백을 등록한다. B 콜백은 아직 어느 큐에도 없다.' },
+    { name: 'then 등록', line: 2, stack: ['.then(...)'], timer: ['B 콜백 · 0ms'], micro: ['C 콜백'], task: [], out: 'A', move: ['stack', 'micro', 'C 콜백'],
+      status: '3. then 등록. Promise.resolve()가 fulfilled 상태의 Promise를 만든다. then이 C 콜백을 마이크로태스크 큐에 바로 넣는다.' },
+    { name: 'executor 실행', line: 3, stack: ['new Promise(...)', 'executor'], timer: ['B 콜백 · 0ms'], micro: ['C 콜백'], task: [], out: 'AD', move: ['stack', 'console', 'D'],
+      status: '4. executor 실행. new Promise의 executor는 동기 코드이다. 콜 스택에서 바로 D를 출력한다.' },
+    { name: 'E 출력', line: 4, stack: ["console.log('E')"], timer: ['B 콜백 · 0ms'], micro: ['C 콜백'], task: [], out: 'ADE', move: ['stack', 'console', 'E'],
+      status: "5. E 출력. console.log('E')가 실행된다. 이 줄이 끝나면, 콜 스택이 빈다." },
+    { name: '타이머 만료', line: -1, stack: [], timer: [], micro: ['C 콜백'], task: ['B 콜백'], out: 'ADE', move: ['timer', 'task', 'B 콜백'],
+      status: '6. 타이머 만료. 0ms가 지나면, 타이머가 B 콜백을 태스크 큐에 넣는다. 콜 스택은 비어 있다.' },
+    { name: '마이크로태스크 실행', line: -1, stack: ['C 콜백'], timer: [], micro: [], task: ['B 콜백'], out: 'ADEC', move: ['micro', 'stack', 'C 콜백'], check: 'micro',
+      status: '7. 마이크로태스크 실행. 콜 스택이 비면, 이벤트 루프가 마이크로태스크 큐를 먼저 모두 비운다. C 콜백이 C를 출력한다.' },
+    { name: '태스크 실행', line: -1, stack: ['B 콜백'], timer: [], micro: [], task: [], out: 'ADECB', move: ['task', 'stack', 'B 콜백'], check: 'task',
+      status: '8. 태스크 실행. 마이크로태스크 큐가 비면, 이벤트 루프가 태스크 큐에서 콜백 1개를 꺼낸다. B 콜백이 B를 출력한다.' },
+  ];
+  const STEP_SEC = 4;
+  const DURATION = STEPS.length * STEP_SEC;
+  const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // 1280×720 고정 논리 좌표
+  const W = 1280, H = 720;
+  const BOX = {
+    code:    { x: 40,  y: 60,  w: 580, h: 280 },
+    stack:   { x: 650, y: 60,  w: 250, h: 280 },
+    timer:   { x: 920, y: 60,  w: 320, h: 280 },
+    console: { x: 40,  y: 370, w: 580, h: 170 },
+    micro:   { x: 650, y: 370, w: 590, h: 75 },
+    task:    { x: 650, y: 465, w: 590, h: 75 },
+  };
+  const ANCHOR = { stack: [775, 250], timer: [1080, 200], micro: [980, 408], task: [980, 503], console: [330, 470] };
+
+  const canvas = document.querySelector('#loop-stage');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const MONO = "'IBM Plex Mono', ui-monospace, Menlo, monospace";
+  const SANS = "'IBM Plex Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif";
+  const statusEl = document.querySelector('#loop-status');
+
+  function wrapText(text, x, y, maxWidth, lineHeight) {
+    const units = text.split(' ');
+    let line = '';
+    for (const unit of units) {
+      const next = line ? line + ' ' + unit : unit;
+      if (ctx.measureText(next).width > maxWidth && line) { ctx.fillText(line, x, y); line = unit; y += lineHeight; }
+      else line = next;
+    }
+    ctx.fillText(line, x, y);
+  }
+  function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+  function panel(key, highlight) {
+    const b = BOX[key];
+    rr(b.x, b.y, b.w, b.h, 10);
+    ctx.fillStyle = css('--code-bg'); ctx.fill();
+    ctx.lineWidth = highlight ? 4 : 2;
+    ctx.strokeStyle = highlight ? css('--accent') : css('--line'); ctx.stroke();
+    ctx.fillStyle = css('--muted'); ctx.font = `600 17px ${SANS}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const queue = key === 'micro' || key === 'task';
+    ctx.fillText(NAMES[key], b.x + 16, queue ? b.y + b.h / 2 : b.y + 24);
+  }
+  function chip(text, x, y, color, fg) {
+    ctx.font = `600 17px ${MONO}`;
+    const w = ctx.measureText(text).width + 26;
+    rr(x, y - 19, w, 38, 8);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 13, y);
+    return w;
+  }
+  function arrow(x1, y1, x2, y2, color) {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 12 * Math.cos(a), y2 - 12 * Math.sin(a)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - 15 * Math.cos(a - 0.45), y2 - 15 * Math.sin(a - 0.45));
+    ctx.lineTo(x2 - 15 * Math.cos(a + 0.45), y2 - 15 * Math.sin(a + 0.45));
+    ctx.closePath(); ctx.fill();
+  }
+
+  function renderLoopFrame(t) {
+    t = Math.max(0, t);
+    const i = Math.min(Math.floor(t / STEP_SEC), STEPS.length - 1);
+    const s = STEPS[i];
+    const raw = Math.min((t - i * STEP_SEC) / STEP_SEC, 1);
+    const prog = REDUCE ? 1 : Math.min(raw / 0.55, 1);
+    const ease = 1 - Math.pow(1 - prog, 3);
+
+    ctx.fillStyle = css('--surface'); ctx.fillRect(0, 0, W, H);
+
+    // 코드
+    panel('code', false);
+    CODE.forEach((line, k) => {
+      const y = BOX.code.y + 70 + k * 44;
+      if (k === s.line) { rr(BOX.code.x + 8, y - 18, BOX.code.w - 16, 36, 6); ctx.fillStyle = css('--accent'); ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1; }
+      ctx.fillStyle = k === s.line ? css('--ink') : css('--muted');
+      ctx.font = `${k === s.line ? 600 : 400} 15px ${MONO}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(line, BOX.code.x + 20, y);
+    });
+
+    // 콜 스택: 아래에서 위로 쌓는다
+    panel('stack', false);
+    if (s.stack.length === 0) {
+      ctx.fillStyle = css('--muted'); ctx.font = `400 17px ${SANS}`; ctx.textAlign = 'center';
+      ctx.fillText('비어 있음', BOX.stack.x + BOX.stack.w / 2, BOX.stack.y + 160);
+    }
+    s.stack.forEach((f, k) => {
+      const y = BOX.stack.y + BOX.stack.h - 40 - k * 52;
+      rr(BOX.stack.x + 14, y - 22, BOX.stack.w - 28, 44, 6);
+      ctx.fillStyle = css('--surface'); ctx.fill();
+      ctx.strokeStyle = css('--ink'); ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = css('--ink'); ctx.font = `600 16px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(f, BOX.stack.x + BOX.stack.w / 2, y);
+    });
+
+    // 타이머
+    panel('timer', false);
+    s.timer.forEach((x, k) => chip(x, BOX.timer.x + 20, BOX.timer.y + 80 + k * 50, css('--muted'), css('--surface')));
+
+    // 큐 2개
+    panel('micro', s.check === 'micro');
+    panel('task', s.check === 'task');
+    s.micro.forEach((x, k) => chip(x, BOX.micro.x + 230 + k * 140, BOX.micro.y + BOX.micro.h / 2, css('--accent'), css('--on-state')));
+    s.task.forEach((x, k) => chip(x, BOX.task.x + 230 + k * 140, BOX.task.y + BOX.task.h / 2, css('--pending'), css('--on-state')));
+    ctx.fillStyle = css('--muted'); ctx.font = `400 15px ${SANS}`; ctx.textAlign = 'right';
+    ctx.fillText('우선순위 1', BOX.micro.x + BOX.micro.w - 16, BOX.micro.y + BOX.micro.h / 2);
+    ctx.fillText('우선순위 2', BOX.task.x + BOX.task.w - 16, BOX.task.y + BOX.task.h / 2);
+
+    // 콘솔 출력
+    panel('console', false);
+    [...s.out].forEach((ch, k) => {
+      const isNew = k === s.out.length - 1 && s.move[1] === 'console' || (k === s.out.length - 1 && s.check);
+      rr(BOX.console.x + 20 + k * 64, BOX.console.y + 62, 52, 60, 8);
+      ctx.fillStyle = isNew ? css('--ok') : css('--surface'); ctx.fill();
+      ctx.strokeStyle = css('--line'); ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = isNew ? css('--on-state') : css('--ink'); ctx.font = `600 28px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(ch, BOX.console.x + 46 + k * 64, BOX.console.y + 92);
+    });
+
+    // 이동
+    const [from, to, label] = s.move;
+    const [x1, y1] = ANCHOR[from], [x2, y2] = ANCHOR[to];
+    arrow(x1, y1, x2, y2, css('--accent'));
+    const x = x1 + (x2 - x1) * ease, y = y1 + (y2 - y1) * ease;
+    ctx.font = `600 17px ${MONO}`;
+    const w = ctx.measureText(label).width + 26;
+    chip(label, x - w / 2, y, css('--ink'), css('--surface'));
+
+    // 단계와 상태 문구
+    ctx.fillStyle = css('--muted'); ctx.font = `600 18px ${MONO}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(`${i + 1} / ${STEPS.length} · ${s.name}`, 40, 30);
+    ctx.fillStyle = css('--ink'); ctx.font = `400 25px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    wrapText(s.status, W / 2, 600, W - 160, 36);
+
+    if (statusEl.textContent !== s.status) {
+      statusEl.textContent = s.status;
+      buttons.forEach((b, k) => { if (k === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    }
+  }
+  window.renderLoopFrame = renderLoopFrame;
+
+  const stepsEl = document.querySelector('#loop-steps');
+  const buttons = STEPS.map((st, k) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.textContent = `${k + 1}. ${st.name}`;
+    b.onclick = () => seek(k * STEP_SEC + 0.01);
+    li.appendChild(b); stepsEl.appendChild(li);
+    return b;
+  });
+
+  let playing = !REDUCE, start = performance.now(), pausedAt = 0;
+  const playBtn = document.querySelector('#loop-play');
+  playBtn.textContent = playing ? '정지' : '재생';
+  function seek(sec) { start = performance.now() - sec * 1000; pausedAt = sec * 1000; renderLoopFrame(sec); }
+  function frame(now) {
+    if (playing) renderLoopFrame(((now - start) / 1000) % DURATION);
+    requestAnimationFrame(frame);
+  }
+  playBtn.onclick = () => {
+    playing = !playing;
+    if (playing) start = performance.now() - pausedAt; else pausedAt = performance.now() - start;
+    playBtn.textContent = playing ? '정지' : '재생';
+  };
+  document.querySelector('#loop-restart').onclick = () => { seek(0); if (!playing) { playing = true; playBtn.textContent = '정지'; } };
+  renderLoopFrame(0);
+  requestAnimationFrame(frame);
+  document.fonts && document.fonts.ready.then(() => renderLoopFrame(playing ? ((performance.now() - start) / 1000) % DURATION : pausedAt / 1000));
+})();
+</script>
+</body>
+</html>
