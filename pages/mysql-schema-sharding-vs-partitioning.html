@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>같은 MySQL 안에서 스키마를 나누는 이유 — 스키마 샤딩 vs 파티셔닝</title>
+<style>
+  :root{
+    --bg:#f7f6f2; --panel:#ffffff; --fg:#1d1d1b; --muted:#6b6a64; --line:#d9d6cc;
+    --accent:#2f5fd0; --danger:#c8382c; --ok:#2e8b57; --code:#efede6;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#151513; --panel:#1f1f1c; --fg:#ecebe6; --muted:#a09e95; --line:#3a3934;
+      --accent:#7aa2ff; --danger:#ff6b5e; --ok:#5fcf8f; --code:#2a2a26; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.7 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif;}
+  main{max-width:960px;margin:0 auto;padding:48px 24px 96px}
+  h1{font-size:30px;line-height:1.3;margin:0 0 8px;letter-spacing:-.02em}
+  h2{font-size:22px;margin:56px 0 12px;letter-spacing:-.01em}
+  h3{font-size:17px;margin:28px 0 6px}
+  p{margin:10px 0}
+  .lead{color:var(--muted);font-size:17px;margin-bottom:28px}
+  code{background:var(--code);padding:1px 6px;border-radius:4px;font-size:.92em}
+  .answer{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);
+    padding:18px 22px;border-radius:8px;margin:24px 0}
+  .answer strong{color:var(--accent)}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:15px;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+  th{background:var(--code);font-weight:600}
+  tr:last-child td{border-bottom:none}
+  .good{color:var(--ok);font-weight:600}
+  .bad{color:var(--danger);font-weight:600}
+  .sim{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin:18px 0}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  button{font:inherit;font-size:14px;padding:7px 14px;border-radius:6px;border:1px solid var(--line);
+    background:var(--bg);color:var(--fg);cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  canvas{width:100%;height:auto;display:block}
+  .note{font-size:14px;color:var(--muted)}
+  ol li, ul li{margin:6px 0}
+  .flow{font-family:ui-monospace,Menlo,monospace;font-size:14px;background:var(--code);
+    padding:12px 16px;border-radius:6px;overflow-x:auto;white-space:pre}
+</style>
+</head>
+<body>
+<main>
+
+<h1>같은 MySQL 서버 안에서 스키마를 왜 나누나?</h1>
+<p class="lead">스키마 샤딩, 물리 샤딩, 파티셔닝을 비교합니다. "파티셔닝으로 충분하지 않나?"라는 질문에 답합니다.</p>
+
+<div class="answer">
+  <p><strong>짧은 답:</strong> 맞습니다. 같은 서버 안에서 스키마를 나누어도 <b>저장 공간과 CPU 한계는 그대로</b>입니다. 디스크, 버퍼 풀, CPU를 같이 쓰기 때문입니다. 용량 문제만 보면 스키마 분리는 파티셔닝보다 나을 것이 없습니다.</p>
+  <p>그래도 스키마로 나누는 이유는 따로 있습니다. 스키마는 <b>"나중에 다른 서버로 통째로 옮길 수 있는 단위"</b>이기 때문입니다. 파티션은 한 테이블의 일부라서 그 서버를 벗어날 수 없습니다. 스키마는 독립된 DB라서 다른 서버로 옮겨도 애플리케이션 코드가 바뀌지 않습니다.</p>
+  <p>비유하면 이렇습니다. 파티셔닝은 <b>한 방 안의 서랍 칸막이</b>입니다. 스키마 샤딩은 <b>이사를 대비해 짐을 미리 박스에 나눠 담아 둔 것</b>입니다. 아직 같은 집(서버)에 있어도, 이사할 때 박스째 옮기면 됩니다.</p>
+</div>
+
+<h2>1. 먼저 용어 정리</h2>
+<table>
+  <tr><th>방식</th><th>나누는 위치</th><th>누가 라우팅하나</th><th>용량 한계</th></tr>
+  <tr><td><b>파티셔닝</b></td><td>한 테이블 안 (같은 서버)</td><td>MySQL 엔진 (옵티마이저가 파티션 선택)</td><td class="bad">서버 1대 한계</td></tr>
+  <tr><td><b>스키마 샤딩</b><br><span class="note">(논리 샤드)</span></td><td>여러 스키마 (처음엔 같은 서버여도 됨)</td><td>애플리케이션 / 프록시 (Vitess, ShardingSphere 등)</td><td class="good">스키마를 다른 서버로 옮기면 늘어남</td></tr>
+  <tr><td><b>물리 샤딩</b></td><td>여러 서버</td><td>애플리케이션 / 프록시</td><td class="good">서버 수만큼</td></tr>
+</table>
+<p class="note">참고: MySQL에서 <code>SCHEMA</code>와 <code>DATABASE</code>는 같은 말입니다. <code>CREATE SCHEMA</code> = <code>CREATE DATABASE</code>.</p>
+
+<h2>2. 핵심 — 스키마 샤딩은 "물리 샤딩의 준비 단계"</h2>
+<p>스키마 샤딩은 보통 단독으로 쓰지 않습니다. 물리 샤딩과 <b>함께</b> 씁니다. 라우팅을 두 단계로 나누는 것이 요점입니다.</p>
+<div class="flow">user_id ──hash──▶ 논리 샤드 번호 (예: 0~1023, 절대 안 바뀜)
+                    │
+                    └─ 매핑표 ──▶ 물리 서버 (바뀔 수 있음)
+                         shard_0000 ~ shard_0511  → db-server-A
+                         shard_0512 ~ shard_1023  → db-server-B</div>
+<ul>
+  <li><b>1단계(키 → 논리 샤드)</b>는 고정입니다. 데이터가 어느 스키마에 들어갈지는 영원히 같습니다.</li>
+  <li><b>2단계(논리 샤드 → 서버)</b>는 매핑표 한 줄이라서 언제든 바꿀 수 있습니다.</li>
+  <li>서버를 늘릴 때는 <b>스키마 몇 개를 통째로 새 서버에 복제</b>하고 매핑표만 바꿉니다. 행 단위로 다시 해시하지 않습니다.</li>
+</ul>
+<p>처음에는 서버 1~2대에 스키마 수백~수천 개를 몰아 둡니다. 트래픽이 늘면 스키마를 다른 서버로 옮깁니다. Pinterest(MySQL, 수천 개 DB)와 Instagram(PostgreSQL 스키마)이 이 방식으로 알려져 있습니다.</p>
+<p>반대로 <code>user_id % 서버수</code>처럼 서버에 바로 매핑하면 문제가 생깁니다. 서버를 2대에서 3대로 늘리면 <b>약 2/3의 행</b>이 다른 서버로 가야 합니다. 아래 시뮬레이션에서 직접 확인해 보세요.</p>
+
+<h2>3. 시뮬레이션 — 서버를 늘릴 때 무슨 일이 생기나</h2>
+<div class="sim">
+  <div class="controls">
+    <button id="btnData">데이터 +24행</button>
+    <button id="btnServer" class="primary">서버 +1대</button>
+    <button id="btnReset">처음으로</button>
+  </div>
+  <canvas id="sim" aria-label="파티셔닝, 서버 직접 해시, 스키마 샤딩 세 방식에서 서버 추가 시 데이터 이동 비교 애니메이션"></canvas>
+  <p class="note">점 1개 = 행 1개, 색 = 해시 결과(0~7). 서버 1대가 담을 수 있는 양은 120행으로 가정했습니다. 상자 아래 막대는 서버 사용률입니다. 이동한 행에는 고리 표시가 붙습니다.</p>
+</div>
+<p>관찰 포인트:</p>
+<ol>
+  <li><b>파티셔닝</b>: 데이터를 늘리면 서버 1대가 넘칩니다. 서버를 추가해도 파티션은 그 서버를 떠날 수 없습니다. 새 서버는 비어 있습니다.</li>
+  <li><b>서버에 바로 해시</b>(<code>id % N</code>): 서버를 추가할 때마다 행 대부분이 흩어져 이동합니다. 2→3대에서 약 67%, 3→4대에서 약 75%입니다.</li>
+  <li><b>스키마 샤딩</b>(<code>id % 8</code> → 매핑표): 스키마 상자가 통째로 이동합니다. 이동량은 필요한 만큼(약 25%)입니다. 스키마 안의 행은 다시 해시하지 않습니다.</li>
+</ol>
+
+<h2>4. 한 서버 안이라면 — 파티셔닝으로 안 되는 것들</h2>
+<p>서버를 늘릴 계획이 없어도 스키마로 나누는 경우가 있습니다. MySQL 파티셔닝의 제약 때문입니다.</p>
+<table>
+  <tr><th>항목</th><th>파티셔닝 (한 테이블)</th><th>스키마 분리</th></tr>
+  <tr><td>유니크 키 / PK</td><td>모든 유니크 키에 파티션 키 컬럼이 들어가야 함. 예: <code>email</code>만으로 UNIQUE 불가</td><td>스키마마다 자유롭게 정의</td></tr>
+  <tr><td>인덱스</td><td>파티션별 로컬 인덱스만 있음. 파티션 키 없는 조회는 모든 파티션을 탐색</td><td>앱이 샤드를 정한 뒤 그 스키마만 조회</td></tr>
+  <tr><td>DDL (ALTER TABLE)</td><td>테이블 전체에 한 번에 적용. 메타데이터 락도 테이블 전체</td><td>스키마 1개씩 순차 적용 가능 (카나리 배포, 롤백 쉬움)</td></tr>
+  <tr><td>장애 범위</td><td>테이블 락, 긴 쿼리, 손상이 전체에 영향</td><td>문제가 그 스키마에 한정</td></tr>
+  <tr><td>권한 / 테넌트 격리</td><td>파티션 단위 GRANT 없음</td><td><code>GRANT ... ON tenant_a.*</code>로 테넌트별 계정 분리</td></tr>
+  <tr><td>백업 / 복구 / 삭제</td><td>파티션 단위 TRUNCATE·DROP·EXCHANGE는 가능</td><td>스키마 단위 dump·restore·DROP DATABASE가 자연스러움</td></tr>
+  <tr><td>개수 한계</td><td>테이블당 최대 8192 파티션</td><td>사실상 제한 없음 (테이블 수가 많아지면 메타데이터 부담은 있음)</td></tr>
+  <tr><td>FK</td><td>InnoDB 파티션 테이블은 FK 미지원</td><td>(이 프로젝트는 FK를 안 쓰므로 무관)</td></tr>
+</table>
+
+<h3>그럼 파티셔닝은 언제 쓰나</h3>
+<ul>
+  <li><b>시간 기준 데이터 수명 관리</b>: 로그·이력 테이블을 월별로 나누고, 오래된 달은 <code>DROP PARTITION</code>으로 즉시 삭제합니다. <code>DELETE</code>보다 훨씬 빠릅니다.</li>
+  <li><b>파티션 프루닝</b>: 조회 조건에 항상 파티션 키(예: 날짜)가 들어가는 경우입니다.</li>
+  <li>애플리케이션 코드를 바꾸지 않고 큰 테이블을 관리하고 싶을 때입니다. 라우팅은 DB가 합니다.</li>
+</ul>
+<p>두 방식은 함께 쓸 수 있습니다. 예를 들어 사용자 기준으로 스키마 샤딩을 하고, 각 샤드의 로그 테이블은 월별로 파티셔닝합니다.</p>
+
+<h2>5. 결정 가이드</h2>
+<table>
+  <tr><th>상황</th><th>추천</th></tr>
+  <tr><td>데이터가 앞으로도 서버 1대에 들어가고, 큰 테이블 관리가 목적</td><td><b>파티셔닝</b>. 질문하신 직관이 맞는 경우입니다.</td></tr>
+  <tr><td>지금은 1~2대로 충분하지만 몇 년 안에 서버 1대를 넘을 것</td><td><b>스키마 샤딩(논리 샤드 많이)</b>. 나중에 스키마만 옮깁니다.</td></tr>
+  <tr><td>이미 서버 1대 한계를 넘음</td><td><b>물리 샤딩</b>. 논리 샤드 + 매핑표 구조로 두면 다음 증설도 쉽습니다.</td></tr>
+  <tr><td>B2B 멀티테넌트, 고객별 격리·백업·삭제 요구</td><td><b>테넌트별 스키마</b></td></tr>
+  <tr><td>스키마 DDL을 단계적으로 배포하고 장애 범위를 줄이고 싶음</td><td><b>스키마 분리</b></td></tr>
+</table>
+
+<h3>스키마 샤딩의 비용도 알아 두세요</h3>
+<ul>
+  <li>샤드를 넘는 조인, 트랜잭션, 집계를 애플리케이션에서 처리해야 합니다. 같은 서버에 있을 때는 스키마 간 조인이 되지만, 이것에 기대면 나중에 옮길 수 없습니다.</li>
+  <li>전역 유니크 ID가 필요합니다(Snowflake 방식 등). <code>AUTO_INCREMENT</code>는 스키마마다 따로 증가합니다.</li>
+  <li>스키마가 수천 개면 마이그레이션 도구, 모니터링, 커넥션 관리가 복잡해집니다.</li>
+</ul>
+
+</main>
+
+<script>
+(() => {
+  const cv = document.getElementById('sim');
+  const ctx = cv.getContext('2d');
+  const W = 900, LANE_H = 250, H = LANE_H * 3;
+  const CAP = 120, MAXROWS = 240, STEP = 24, SLOTS = 4;
+  const PAD = 16, GAP = 12, BOXW = (W - 2 * PAD - GAP * (SLOTS - 1)) / SLOTS, BOXH = 182, BOX_Y = 52;
+  const BW = (BOXW - 24) / 2, BH = 64;
+  const COLORS = ['#4e79a7','#f28e2b','#e15759','#76b7b2','#59a14f','#edc948','#b07aa1','#ff9da7'];
+
+  function setup() {
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const boxX = i => PAD + i * (BOXW + GAP);
+  const laneTop = l => l * LANE_H;
+
+  let S;
+  function reset() {
+    S = { rows: 0, nA: 1, nB: 2, nC: 2, map: [0,0,0,0,1,1,1,1],
+          msgA: '파티션은 모두 서버 1대 안에 있습니다.', msgB: '아직 이동 없음', msgC: '아직 이동 없음',
+          A: [], B: [], C: [], blocks: [], blockFlash: new Array(8).fill(0) };
+    for (let s = 0; s < 8; s++) S.blocks.push({ x: 0, y: 0, init: false });
+    for (let i = 0; i < 96; i++) addRow(true);
+    updateButtons();
+  }
+  function addRow(snap) {
+    const id = S.rows++;
+    for (const k of ['A', 'B', 'C']) {
+      const l = k === 'A' ? 0 : k === 'B' ? 1 : 2;
+      const d = { id, x: W / 2, y: laneTop(l) + 40, flash: 0, snap };
+      S[k].push(d);
+    }
+  }
+
+  // ---- targets ----
+  function tA(id) {
+    const p = id % 8, k = Math.floor(id / 8), colW = (BOXW - 16) / 8;
+    return [boxX(0) + 8 + p * colW + 5 + (k % 2) * 9, laneTop(0) + BOX_Y + 30 + Math.floor(k / 2) * 9];
+  }
+  function tB(id) {
+    const N = S.nB, srv = id % N, k = Math.floor(id / N);
+    return [boxX(srv) + 13 + (k % 20) * 9.2, laneTop(1) + BOX_Y + 30 + Math.floor(k / 20) * 9];
+  }
+  function slotOf(s) {
+    const srv = S.map[s];
+    let slot = 0;
+    for (let t = 0; t < s; t++) if (S.map[t] === srv) slot++;
+    return slot;
+  }
+  function blockTarget(s) {
+    const srv = S.map[s], slot = slotOf(s);
+    return [boxX(srv) + 8 + (slot % 2) * (BW + 8), laneTop(2) + BOX_Y + 24 + Math.floor(slot / 2) * (BH + 6)];
+  }
+  function offC(id) {
+    const k = Math.floor(id / 8);
+    return [9 + (k % 9) * 9, 24 + Math.floor(k / 9) * 9];
+  }
+
+  // ---- actions ----
+  function addData() {
+    if (S.rows >= MAXROWS) return;
+    for (let i = 0; i < STEP && S.rows < MAXROWS; i++) addRow(false);
+    S.msgA = S.rows > CAP ? '서버 1대 용량(120행)을 넘었습니다.' : S.msgA;
+    updateButtons();
+  }
+  function addServer() {
+    if (S.nB >= SLOTS) return;
+    // A: partitioning cannot use the new server
+    if (S.nA < SLOTS) S.nA++;
+    S.msgA = `새 서버 ${S.nA - 1}대가 있어도 비어 있습니다. 파티션은 테이블이 있는 서버를 떠날 수 없습니다.`;
+    // B: direct hash id % N
+    const old = S.nB; S.nB++;
+    let movedB = 0;
+    for (const d of S.B) if (d.id % old !== d.id % S.nB) { movedB++; d.flash = 1; }
+    S.msgB = `${old}→${S.nB}대: ${movedB} / ${S.rows}행 이동 (${Math.round(movedB / S.rows * 100)}%) — 행마다 다시 해시`;
+    // C: logical shards, move whole schemas
+    S.nC++;
+    const nw = S.nC - 1, target = Math.floor(8 / S.nC);
+    const movedSchemas = [];
+    const count = srv => S.map.filter(m => m === srv).length;
+    while (count(nw) < target) {
+      let best = 0;
+      for (let i = 0; i < nw; i++) if (count(i) > count(best)) best = i;
+      let pick = -1;
+      for (let s = 7; s >= 0; s--) if (S.map[s] === best) { pick = s; break; }
+      S.map[pick] = nw; movedSchemas.push(pick);
+    }
+    let movedC = 0;
+    for (const d of S.C) if (movedSchemas.includes(d.id % 8)) movedC++;
+    for (const s of movedSchemas) S.blockFlash[s] = 1;
+    S.msgC = `${old}→${S.nC}대: 스키마 ${movedSchemas.map(s => 'shard_' + s).join(', ')} 통째 이동 · ${movedC} / ${S.rows}행 (${Math.round(movedC / S.rows * 100)}%)`;
+    updateButtons();
+  }
+  function updateButtons() {
+    document.getElementById('btnServer').disabled = S.nB >= SLOTS;
+    document.getElementById('btnData').disabled = S.rows >= MAXROWS;
+  }
+  document.getElementById('btnData').onclick = addData;
+  document.getElementById('btnServer').onclick = addServer;
+  document.getElementById('btnReset').onclick = reset;
+
+  // ---- drawing ----
+  let css;
+  function readCss() {
+    const g = getComputedStyle(document.documentElement);
+    const v = n => g.getPropertyValue(n).trim();
+    css = { fg: v('--fg'), muted: v('--muted'), line: v('--line'), danger: v('--danger'),
+            ok: v('--ok'), accent: v('--accent'), panel: v('--panel'), code: v('--code') };
+  }
+  function rr(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function laneHeader(l, title, msg) {
+    const y = laneTop(l);
+    ctx.fillStyle = css.fg; ctx.font = '600 16px -apple-system, "Apple SD Gothic Neo", sans-serif';
+    ctx.fillText(title, PAD, y + 22);
+    ctx.fillStyle = css.muted; ctx.font = '13px -apple-system, "Apple SD Gothic Neo", sans-serif';
+    ctx.fillText(msg, PAD, y + 42);
+  }
+  function serverBox(l, i, active, load, label, emptyNote) {
+    const x = boxX(i), y = laneTop(l) + BOX_Y;
+    rr(x, y, BOXW, BOXH, 8);
+    if (active) { ctx.fillStyle = css.code; ctx.fill(); ctx.strokeStyle = css.line; ctx.setLineDash([]); }
+    else { ctx.strokeStyle = css.line; ctx.setLineDash([5, 5]); }
+    ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = active ? css.fg : css.muted;
+    ctx.font = '600 12px -apple-system, sans-serif';
+    ctx.fillText(active ? label : '(서버 없음)', x + 10, y + 16);
+    if (active && emptyNote) {
+      ctx.fillStyle = css.muted; ctx.font = '12px -apple-system, "Apple SD Gothic Neo", sans-serif';
+      ctx.fillText(emptyNote, x + 10, y + BOXH / 2);
+    }
+    if (active) {
+      const bx = x + 10, by = y + BOXH - 12, bw = BOXW - 20, ratio = load / CAP;
+      ctx.fillStyle = css.line; ctx.fillRect(bx, by, bw, 5);
+      ctx.fillStyle = ratio > 1 ? css.danger : ratio > 0.8 ? '#d69a1f' : css.ok;
+      ctx.fillRect(bx, by, bw * Math.min(ratio, 1), 5);
+      ctx.fillStyle = ratio > 1 ? css.danger : css.muted; ctx.font = '11px -apple-system, sans-serif';
+      const t = `${load}/${CAP}행 ${Math.round(ratio * 100)}%`;
+      ctx.fillText(t, x + BOXW - 10 - ctx.measureText(t).width, y + 16);
+    }
+  }
+  function dot(d, tx, ty) {
+    if (d.snap) { d.x = tx; d.y = ty; d.snap = false; }
+    d.x += (tx - d.x) * 0.12; d.y += (ty - d.y) * 0.12;
+    ctx.fillStyle = COLORS[d.id % 8];
+    ctx.beginPath(); ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2); ctx.fill();
+    if (d.flash > 0.02) {
+      ctx.strokeStyle = css.fg; ctx.globalAlpha = d.flash; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 5.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1; d.flash *= 0.985;
+    }
+  }
+
+  function frame() {
+    readCss();
+    ctx.clearRect(0, 0, W, H);
+
+    // lane separators
+    ctx.strokeStyle = css.line; ctx.lineWidth = 1;
+    for (let l = 1; l < 3; l++) { ctx.beginPath(); ctx.moveTo(0, laneTop(l) - 4); ctx.lineTo(W, laneTop(l) - 4); ctx.stroke(); }
+
+    // A
+    laneHeader(0, '① 파티셔닝 — PARTITION BY HASH(id) PARTITIONS 8 (서버 1대 안)', S.msgA);
+    for (let i = 0; i < SLOTS; i++) {
+      const active = i < S.nA;
+      serverBox(0, i, active, i === 0 ? S.rows : 0, `server-${i}`, i > 0 && active ? '비어 있음 — 쓸 수 없음' : null);
+    }
+    { // partition column guides
+      const colW = (BOXW - 16) / 8, y = laneTop(0) + BOX_Y;
+      ctx.font = '10px -apple-system, sans-serif';
+      for (let p = 0; p < 8; p++) {
+        ctx.fillStyle = COLORS[p]; ctx.globalAlpha = 0.12;
+        ctx.fillRect(boxX(0) + 8 + p * colW, y + 22, colW - 2, BOXH - 40);
+        ctx.globalAlpha = 1; ctx.fillStyle = css.muted;
+        ctx.fillText('p' + p, boxX(0) + 8 + p * colW + 3, y + BOXH - 20);
+      }
+    }
+    for (const d of S.A) { const [x, y] = tA(d.id); dot(d, x, y); }
+
+    // B
+    laneHeader(1, '② 서버에 바로 해시 — server = id % 서버수', S.msgB);
+    const loadB = new Array(SLOTS).fill(0);
+    for (const d of S.B) loadB[d.id % S.nB]++;
+    for (let i = 0; i < SLOTS; i++) serverBox(1, i, i < S.nB, loadB[i], `server-${i}`);
+    for (const d of S.B) { const [x, y] = tB(d.id); dot(d, x, y); }
+
+    // C
+    laneHeader(2, '③ 스키마 샤딩 — shard = id % 8 → 매핑표 → 서버', S.msgC);
+    const loadC = new Array(SLOTS).fill(0);
+    for (const d of S.C) loadC[S.map[d.id % 8]]++;
+    for (let i = 0; i < SLOTS; i++) serverBox(2, i, i < S.nC, loadC[i], `server-${i}`);
+    for (let s = 0; s < 8; s++) {
+      const b = S.blocks[s], [tx, ty] = blockTarget(s);
+      if (!b.init) { b.x = tx; b.y = ty; b.init = true; }
+      b.x += (tx - b.x) * 0.06; b.y += (ty - b.y) * 0.06;
+      rr(b.x, b.y, BW, BH, 6);
+      ctx.fillStyle = css.panel; ctx.fill();
+      const f = S.blockFlash[s];
+      ctx.strokeStyle = f > 0.05 ? css.accent : COLORS[s]; ctx.lineWidth = f > 0.05 ? 2.5 : 1.2; ctx.stroke();
+      S.blockFlash[s] *= 0.99;
+      ctx.fillStyle = css.fg; ctx.font = '600 11px ui-monospace, Menlo, monospace';
+      ctx.fillText('shard_' + s, b.x + 7, b.y + 14);
+    }
+    for (const d of S.C) {
+      const b = S.blocks[d.id % 8], [ox, oy] = offC(d.id);
+      dot(d, b.x + ox, b.y + oy);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  setup(); reset();
+  window.addEventListener('resize', setup);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

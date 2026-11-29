@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-11-29
+* **Creation**: [MySQL 스키마 샤딩과 파티셔닝](/mysql-schema-sharding-vs-partitioning.md) — "같은 내용의 데이터를 다른 스키마로 나누는 건 이해가 안 돼요. 파티셔닝으로 충분히 해결되는 것 같아서요." canvas 시뮬레이션 페이지를 `pages/mysql-schema-sharding-vs-partitioning.html`로 넣었다.
+
 ## 2026-11-19
 * **Creation**: [JavaScript Promise와 async/await](/js-promise-async-await.md) — "Promise가 Wrapper로 결과를 순차 전달하는 형태가 맞나?" STE 페이지를 `pages/js-promise-async-await.html`로 넣었다.
 * **Creation**: [JavaScript 이벤트 루프와 마이크로태스크](/js-event-loop.md) — "setTimeout이 왜 나중에 출력되고 Promise.resolve()는 무엇을 하나?" 외 후속 질문 2개(Node 예측 문제, process.nextTick). 이벤트 루프 애니메이션은 위 페이지에 있다.

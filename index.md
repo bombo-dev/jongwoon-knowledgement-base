@@ -16,6 +16,7 @@ okf_version: "0.2"
 * [ClickHouse 동작 원리와 MergeTree](/clickhouse-mergetree.md) - ClickHouse가 컬럼마다 압축 저장하고, MergeTree의 파트 병합과 희소 인덱스로 읽을 범위를 줄인 뒤 벡터화·병렬 실행으로 집계하는 원리와 약점.
 * [행 지향·열 지향·wide-column 저장 방식](/db-row-vs-column-storage.md) - MySQL(행 지향), ClickHouse(열 지향), Cassandra(wide-column)가 같은 데이터를 디스크에 어떻게 놓고 쿼리마다 무엇을 읽는지, 그리고 그렇게 처리할 수 있는 이유.
 * [MySQL 보조 인덱스와 Cassandra 파티션 키](/db-secondary-index-vs-partition-key.md) - MySQL 보조 인덱스·클러스터드 PK와 Cassandra 파티션 키가 같은 키로 행을 찾을 때 디스크에서 하는 일과, 분산·쓰기·조회 패턴에서 생기는 차이.
+* [MySQL 스키마 샤딩과 파티셔닝](/mysql-schema-sharding-vs-partitioning.md) - 같은 서버 안에서 스키마로 나누는 이유가 물리 서버 이동을 위한 논리 샤드라는 점과, 파티셔닝·직접 해시 샤딩과의 차이와 선택 기준.
 * [Netty EventLoop와 채널](/netty-eventloop-channel.md) - Netty가 EventLoopGroup 1개 안의 EventLoop N개에 채널(TCP 연결)을 묶어 처리하는 구조, 채널의 수명, Reactor Netty의 LoopResources 기본값과 그룹을 1개만 두는 이유.
 * [Tomcat NIO와 Netty의 스레드 모델](/tomcat-nio-vs-netty-threading.md) - keep-alive 연결이 Tomcat NIO에서는 Poller에, Netty에서는 EventLoop 스레드에 묶이는 차이와, 블로킹·ThreadLocal에 주는 영향.
 
