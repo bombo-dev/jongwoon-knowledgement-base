@@ -10,6 +10,7 @@ okf_version: "0.2"
 # DevOps
 
 * [Kubernetes NodePort Service의 요청 흐름](/k8s-service-nodeport.md) - NodePort Service가 모든 노드에 같은 포트를 열어 외부 요청을 Pod로 보내는 흐름과, 다른 노드의 Pod로 갈 때 생기는 hop·SNAT, externalTrafficPolicy의 차이.
+* [Linux pivot_root와 컨테이너 루트 파일시스템](/linux-pivot-root.md) - pivot_root가 mount namespace의 루트 마운트를 new_root로 교체하고 이전 루트 마운트를 put_old로 옮기는 원리와, 컨테이너가 호스트 파일에 닿지 않게 만드는 호출 순서, chroot와의 차이.
 
 # Backend
 
