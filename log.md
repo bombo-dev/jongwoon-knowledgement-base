@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-11
+* **Creation**: [Linux pivot_root와 컨테이너 루트 파일시스템](/linux-pivot-root.md) — "pivot root에 대해서 설명해주세요." STE 애니메이션 페이지를 `pages/linux-pivot-root.html`로 넣었다.
+
 ## 2026-11-29
 * **Creation**: [MySQL 스키마 샤딩과 파티셔닝](/mysql-schema-sharding-vs-partitioning.md) — "같은 내용의 데이터를 다른 스키마로 나누는 건 이해가 안 돼요. 파티셔닝으로 충분히 해결되는 것 같아서요." canvas 시뮬레이션 페이지를 `pages/mysql-schema-sharding-vs-partitioning.html`로 넣었다.
 
