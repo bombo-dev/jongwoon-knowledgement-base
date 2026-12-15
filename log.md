@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-15
+* **Update**: [Linux 터미널·셸과 CLI를 쓰는 이유](/linux-terminal-shell-cli.md) — "줄여진 명령어들에 대한 풀네임을 추가합니다." 명령어 표에 풀네임·뜻 열을 더했다.
 * **Creation**: [Linux 터미널·셸과 CLI를 쓰는 이유](/linux-terminal-shell-cli.md) — Linux 학습 메모("terminal은 운영체제와 상호작용하는 프로그램…")를 확인하고 다듬은 내용.
 
 ## 2026-12-11

@@ -4,7 +4,7 @@ title: Linux 터미널·셸과 CLI를 쓰는 이유
 description: 터미널(에뮬레이터)과 셸(bash·zsh)의 차이, Linux에서 GUI보다 CLI를 쓰는 이유, 명령의 재사용·자동화 도구와 먼저 익힐 기본 명령어.
 tags: [devops, linux, shell]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-15T12:23:22Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-15T12:25:44Z }
 sources:
   - id: bash-manual
     resource: https://www.gnu.org/software/bash/manual/bash.html
@@ -42,17 +42,32 @@ sources:
 
 # Examples
 
-먼저 익히면 좋은 명령어다.
+먼저 익히면 좋은 명령어다. 이름이 줄임말인 명령은 풀네임을 함께 알아 두면 뜻이 바로 떠오른다.
 
-| 분류 | 명령어 |
-|---|---|
-| 위치·이동 | `pwd`, `ls -al`, `cd` |
-| 파일 다루기 | `cp`, `mv`, `rm`, `mkdir`, `touch` |
-| 내용 보기 | `cat`, `less`, `head`, `tail -f` |
-| 찾기 | `find`, `grep` |
-| 권한 | `chmod`, `chown`, `sudo` |
-| 프로세스 | `ps aux`, `top`, `kill` |
-| 도움말 | `man 명령어`, `명령어 --help` |
+| 분류 | 명령어 | 풀네임·뜻 |
+|---|---|---|
+| 위치·이동 | `pwd` | print working directory: 지금 있는 디렉터리를 출력 |
+| 위치·이동 | `ls -al` | list: 파일 목록. `-a`는 all(숨김 파일 포함), `-l`은 long(자세히) |
+| 위치·이동 | `cd` | change directory: 디렉터리 이동 |
+| 파일 다루기 | `cp` | copy: 복사 |
+| 파일 다루기 | `mv` | move: 이동. 이름 바꾸기에도 쓴다 |
+| 파일 다루기 | `rm` | remove: 삭제 |
+| 파일 다루기 | `mkdir` | make directory: 디렉터리 만들기 |
+| 파일 다루기 | `touch` | 줄임말 아님. 파일의 수정 시각을 갱신하고, 없으면 빈 파일을 만든다 |
+| 내용 보기 | `cat` | concatenate: 파일을 이어 붙여 출력 |
+| 내용 보기 | `less` | 줄임말 아님. 예전 페이저 `more`를 개선한 페이저로, 이름은 `more`를 비튼 말장난이다 |
+| 내용 보기 | `head`, `tail -f` | 줄임말 아님. 앞부분·뒷부분 보기. `-f`는 follow(추가되는 내용을 계속 출력) |
+| 찾기 | `find` | 줄임말 아님. 조건으로 파일 찾기 |
+| 찾기 | `grep` | global regular expression print: ed 편집기 명령 `g/re/p`에서 왔다 |
+| 권한 | `chmod` | change mode: 권한 변경 |
+| 권한 | `chown` | change owner: 소유자 변경 |
+| 권한 | `sudo` | superuser do: 관리자 권한으로 실행 |
+| 프로세스 | `ps aux` | process status: 프로세스 목록. `a`는 모든 사용자, `u`는 사용자 중심 형식, `x`는 터미널 없는 프로세스까지 |
+| 프로세스 | `top` | 줄임말 아님. 자원을 많이 쓰는 상위(top) 프로세스를 실시간으로 보여 준다 |
+| 프로세스 | `kill` | 줄임말 아님. 프로세스에 시그널을 보낸다(기본은 종료) |
+| 도움말 | `man 명령어` | manual: 명령의 설명서 |
+| 도움말 | `명령어 --help` | 명령이 직접 출력하는 짧은 도움말 |
+| (예시) | `wc` | word count: 줄·단어·바이트 수 세기 |
 
 `man`부터 익혀 두면 나머지 명령은 필요할 때 찾아 쓸 수 있다.
 
@@ -66,6 +81,7 @@ history | grep ssh
 
 # Questions
 
+- 2026-12-15: "pwd는 print working directory 입니다. 이것처럼 줄여진 명령어들에 대한 풀네임을 추가합니다."
 - 2026-12-15: "terminal은 운영체제와 상호작용하는 프로그램이에요. 터미널은 실제 터미널과 유사합니다. … linux는 가볍게 구성하기에 GUI보다 CLI를 더 사용하도록 한다. 터미널만 잘 사용해도 OS의 모든 기능을 사용 할 수 있다. 명령어로 작업한다는 것은 언제든지 재사용이 가능하다는 것이고, 이를 자동화에 사용 할 수 있다." (학습 메모를 공유하고 확인받음, 일부 요약)
 
 # Related
