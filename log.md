@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-15
+* **Creation**: [Linux 터미널·셸과 CLI를 쓰는 이유](/linux-terminal-shell-cli.md) — Linux 학습 메모("terminal은 운영체제와 상호작용하는 프로그램…")를 확인하고 다듬은 내용.
+
 ## 2026-12-11
 * **Creation**: [Linux pivot_root와 컨테이너 루트 파일시스템](/linux-pivot-root.md) — "pivot root에 대해서 설명해주세요." STE 애니메이션 페이지를 `pages/linux-pivot-root.html`로 넣었다.
 
