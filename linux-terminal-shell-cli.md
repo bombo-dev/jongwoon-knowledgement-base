@@ -1,10 +1,10 @@
 ---
 type: Concept
 title: Linux 터미널·셸과 CLI를 쓰는 이유
-description: 터미널(에뮬레이터)과 셸(bash·zsh)의 차이, Linux에서 GUI보다 CLI를 쓰는 이유, 명령의 재사용·자동화 도구, 옵션(-r) 읽는 법과 touch, 먼저 익힐 기본 명령어.
+description: 터미널(에뮬레이터)과 셸(bash·zsh)의 차이, Linux에서 GUI보다 CLI를 쓰는 이유, 명령의 재사용·자동화 도구, 옵션(cp -r, grep -A·-B) 읽는 법과 touch, 먼저 익힐 기본 명령어.
 tags: [devops, linux, shell]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-15T12:37:53Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-15T12:40:30Z }
 sources:
   - id: bash-manual
     resource: https://www.gnu.org/software/bash/manual/bash.html
@@ -40,7 +40,7 @@ sources:
 - 셸 스크립트(`.sh`)는 여러 명령을 파일로 저장해 한 번에 실행한다.
 - `cron`은 정해진 시간에 명령을 자동으로 실행한다.
 
-## 옵션 읽는 법: `cp -r`의 `-r`
+## `cp -r`의 `-r` 옵션 읽는 법
 
 `-r`은 명령어가 아니라 `cp`에 붙이는 옵션이다. recursive(재귀적으로)의 줄임말이다. 디렉터리 안으로 들어가고, 그 안의 디렉터리로 다시 들어가는 일을 끝까지 반복해 내용 전체를 다룬다는 뜻이다.
 
@@ -63,6 +63,26 @@ cp -r mydir backup    # mydir 안의 파일과 하위 디렉터리를 모두 복
 - 짧은 옵션은 대시 하나(`-r`), 긴 이름은 대시 둘(`--recursive`)을 붙인다. 둘은 같은 옵션이다.
 - 짧은 옵션은 `-a -l`처럼 따로 써도 되고 `-al`처럼 붙여 써도 된다.
 - `rm -rf`는 묻지 않고 디렉터리 전체를 지운다. `-f`는 force(강제)다. 되돌릴 수 없으니 경로를 꼭 확인한다.
+
+## `grep -A`, `-B`, `-C` 옵션 이름의 뜻
+
+`grep`의 `-A`는 After, `-B`는 Before의 줄임말이다. 찾은 줄의 뒤와 앞을 몇 줄씩 함께 보여 준다. 이렇게 함께 보여 주는 주변 줄을 context(문맥)라고 해서, 긴 옵션 이름에도 context가 들어간다.
+
+| 옵션 | 긴 이름 | 뜻 |
+|---|---|---|
+| `-A 3` | `--after-context=3` | 찾은 줄과 뒤 3줄 |
+| `-B 3` | `--before-context=3` | 찾은 줄과 앞 3줄 |
+| `-C 3` | `--context=3` | 앞뒤 3줄씩 |
+
+```bash
+# 에러가 난 줄과 그 뒤 5줄(스택 트레이스 등)을 함께 보기
+grep -A 5 "ERROR" app.log
+
+# 에러 직전에 무슨 일이 있었는지 보기
+grep -B 3 "ERROR" app.log
+```
+
+찾은 곳이 여러 군데면 묶음 사이에 `--` 구분선이 들어간다. 로그를 볼 때 `-A`와 `-C`를 특히 많이 쓴다.
 
 ## `touch`가 하는 일
 
@@ -117,6 +137,7 @@ history | grep ssh
 
 # Questions
 
+- 2026-12-15: "grop에서 -A, -B는 어떤 말의 줄인말이야? 이전 이후 라인을 조회하는 명령어인데"
 - 2026-12-15: "cp -r 에서 -r은 어떤 명령어인가요?"
 - 2026-12-15: "touch 는 뭔가요? 실제로는 잘 사용하지 않는다고 해요."
 - 2026-12-15: "pwd는 print working directory 입니다. 이것처럼 줄여진 명령어들에 대한 풀네임을 추가합니다."
