@@ -145,6 +145,7 @@ history | grep ssh
 
 # Related
 
+- [Linux tar 아카이브와 압축](/linux-tar-archive.md) — 옵션 글자를 붙여 쓰는 대표 명령(cvf·xvf)
 - [Linux pivot_root와 컨테이너 루트 파일시스템](/linux-pivot-root.md) — 셸 명령으로 커널 기능(mount namespace)을 다루는 예
 
 [^bash-manual]: GNU Bash Reference Manual
