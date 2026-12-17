@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useHashRoute, useKbIndex } from './hooks'
-import { filterDocs } from './lib/search'
+import { filterDocs, toggleTag } from './lib/search'
 import { Header } from './components/Header'
 import { TagNav } from './components/TagNav'
 import { DocList } from './components/DocList'
@@ -31,7 +31,7 @@ export function App() {
   const visible = useMemo(() => (index ? filterDocs(index.docs, { tags, type }) : []), [index, tags, type])
   const current = (route.id && index?.byId.get(route.id)) || null
 
-  const toggleTag = (tag: string) => setTags((t) => (t.includes(tag) ? t.filter((x) => x !== tag) : [...t, tag]))
+  const onToggleTag = (tag: string) => setTags((t) => toggleTag(t, tag))
   const openDoc = (id: string) => navigate({ view: 'docs', id, tab: 'doc', page: null })
 
   return (
@@ -52,7 +52,7 @@ export function App() {
             index={index}
             tags={tags}
             type={type}
-            onToggleTag={toggleTag}
+            onToggleTag={onToggleTag}
             onType={setType}
             onClear={() => {
               setTags([])
@@ -60,7 +60,7 @@ export function App() {
             }}
           />
           <DocList docs={visible} tags={tags} type={type} currentId={route.id} onOpen={openDoc} />
-          <DocView index={index} doc={current} route={route} navigate={navigate} onTag={toggleTag} />
+          <DocView index={index} doc={current} route={route} navigate={navigate} onTag={onToggleTag} />
           {current && (
             <RelatedRail
               index={index}
