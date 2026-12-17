@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 RESERVED = {"index.md", "log.md"}
-SKIP_DIRS = {".git", ".github", "node_modules"}
-NON_CONCEPT_DIRS = {"pages", "references", "scripts"}
+SKIP_DIRS = {".git", ".github", "node_modules", "dist"}
+NON_CONCEPT_DIRS = {"pages", "references", "scripts", "viewer"}
 DOMAIN_TAGS = {"devops", "backend", "frontend", "general", "meta"}
 STATUSES = {"draft", "stable", "deprecated"}
 TYPES = {"Concept", "How-to", "Comparison", "Troubleshooting", "Guide"}
