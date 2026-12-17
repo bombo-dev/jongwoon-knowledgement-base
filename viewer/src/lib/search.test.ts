@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterDocs, searchDocs } from './search'
+import { filterDocs, searchDocs, toggleTag } from './search'
 import { parseDoc } from './parse'
 
 const doc = (id: string, title: string, tags: string, type = 'Concept') =>
@@ -48,5 +48,24 @@ describe('filterDocs', () => {
 
   it('아무것도 고르지 않으면 모두 보여 준다', () => {
     expect(filterDocs(DOCS, { tags: [], type: null })).toHaveLength(4)
+  })
+})
+
+describe('toggleTag', () => {
+  it('분야 태그는 하나만 고른다. 다른 분야를 누르면 바꾼다', () => {
+    expect(toggleTag(['backend'], 'devops')).toEqual(['devops'])
+  })
+
+  it('고른 분야를 다시 누르면 해제한다', () => {
+    expect(toggleTag(['backend', 'mysql'], 'backend')).toEqual(['mysql'])
+  })
+
+  it('분야를 바꿔도 세부 태그는 그대로 둔다', () => {
+    expect(toggleTag(['backend', 'mysql'], 'devops')).toEqual(['mysql', 'devops'])
+  })
+
+  it('세부 태그는 여러 개 고를 수 있다', () => {
+    expect(toggleTag(['backend', 'mysql'], 'database')).toEqual(['backend', 'mysql', 'database'])
+    expect(toggleTag(['mysql', 'database'], 'mysql')).toEqual(['database'])
   })
 })

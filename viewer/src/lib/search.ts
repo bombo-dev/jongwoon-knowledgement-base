@@ -1,4 +1,16 @@
-import type { Doc } from './parse'
+import { DOMAIN_TAGS, type Doc } from './parse'
+
+const isDomain = (tag: string) => (DOMAIN_TAGS as readonly string[]).includes(tag)
+
+/**
+ * 태그 선택을 바꾼다. 분야 태그는 하나만 고를 수 있고(다른 분야를 누르면 바뀐다),
+ * 세부 태그는 여러 개를 함께 고를 수 있다.
+ */
+export function toggleTag(selected: readonly string[], tag: string): string[] {
+  if (selected.includes(tag)) return selected.filter((t) => t !== tag)
+  const kept = isDomain(tag) ? selected.filter((t) => !isDomain(t)) : selected
+  return [...kept, tag]
+}
 
 export interface SearchResult {
   titles: Doc[]
