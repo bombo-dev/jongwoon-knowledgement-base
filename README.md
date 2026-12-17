@@ -47,12 +47,14 @@ jongwoon-knowledgement-base/
   pages/             # 내가 요청한 HTML 산출물. 주제 파일에서 연결한다
   references/        # 선택. 외부 자료 사본·코드 (OKF §6.3 관례)
   scripts/           # 적합성 검사 스크립트 (okf_check.py)
-  .github/workflows/ # PR 검사·자동 머지
+  viewer/            # GitHub Pages 뷰어 (React). 이 저장소의 문서를 읽어 보여 준다
+  .github/workflows/ # PR 검사·자동 머지·Pages 배포
 ```
 
 - `index.md`, `log.md`는 OKF 예약 파일명이다. 주제 파일 이름으로 쓰지 않는다.
 - 루트의 다른 `.md` 파일은 모두 주제 파일로 취급된다. 그래서 `README.md`에도 frontmatter가 있다.
-- `pages/`, `references/`, `scripts/`, `.github/` 아래에는 `.md` 파일을 두지 않는다. 두면 주제 파일로 취급되어 검사에 걸린다.
+- `pages/`, `references/`, `scripts/`, `viewer/`, `.github/` 아래에는 `.md` 파일을 두지 않는다. 두면 주제 파일로 취급되어 검사에 걸린다.
+- 뷰어는 https://bombo-dev.github.io/jongwoon-knowledgement-base/ 에서 본다. main이 바뀔 때마다 `pages` 워크플로우가 다시 배포한다.
 
 # 파일 이름 (Concept ID)
 

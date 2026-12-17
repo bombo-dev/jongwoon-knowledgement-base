@@ -1,0 +1,58 @@
+name: pages
+
+# Viewer(viewer/)를 빌드해 GitHub Pages에 배포한다.
+# kb/ PR은 okf-check의 automerge 잡이 GITHUB_TOKEN으로 머지한다. 이 토큰으로 생긴 push는
+# 다른 워크플로우를 깨우지 않으므로, okf-check 실행이 끝날 때(workflow_run)도 배포한다.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [okf-check]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+      - name: 의존성 설치
+        working-directory: viewer
+        run: npm ci
+      - name: 테스트
+        working-directory: viewer
+        run: npm test
+      - name: 빌드
+        working-directory: viewer
+        run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: viewer/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

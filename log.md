@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-17
+* **Update**: [지식 저장소 작성 지침](/README.md) — 저장소를 GitHub Pages로 보는 뷰어(`viewer/`)와 배포 워크플로우를 더했다. 디렉터리 구조에 `viewer/`를 넣었다.
+
 ## 2026-12-15
 * **Creation**: [Linux tar 아카이브와 압축](/linux-tar-archive.md) — "tar는 왜 탄생한 것이고, …zip을 하는 경우와 아닌 경우가 왜 존재해요?" 외 후속 질문 1개(cvf·xvf의 뜻).
 * **Update**: [Linux 터미널·셸과 CLI를 쓰는 이유](/linux-terminal-shell-cli.md) — "grop에서 -A, -B는 어떤 말의 줄인말이야?" grep -A·-B·-C 절을 더했다.
