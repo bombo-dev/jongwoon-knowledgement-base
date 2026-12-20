@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-20
+* **Update**: [Linux ps aux 옵션과 BSD·System V 옵션 방식](/linux-ps-command-options.md) — "프로세스는 꼭 누군가가 제어해야하나요? …데몬 프로세스도 보여준다는 것이지요?"(요약) 제어 터미널과 x 옵션 절을 더했다.
 * **Creation**: [Linux ps aux 옵션과 BSD·System V 옵션 방식](/linux-ps-command-options.md) — "ps aux 명령어에서 aux는 무엇을 의미하나요?" 외 후속 질문 1개(BSD 방식은 무엇인가).
 * **Creation**: [Linux 명령어와 커널 - 사용자 공간 프로그램과 시스템 콜](/linux-userspace-command-syscall.md) — "OS는 taskset 명령어를 제공하는데 OS도 하나의 프로그램이어서 명령어를 제공하는 것이지요?" 외 후속 질문 3개(sar의 뜻, 커널에 누가 요청하나, tasklet→taskset 정정).
 
