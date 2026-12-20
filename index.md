@@ -13,6 +13,7 @@ okf_version: "0.2"
 * [Linux pivot_root와 컨테이너 루트 파일시스템](/linux-pivot-root.md) - pivot_root가 mount namespace의 루트 마운트를 new_root로 교체하고 이전 루트 마운트를 put_old로 옮기는 원리와, 컨테이너가 호스트 파일에 닿지 않게 만드는 호출 순서, chroot와의 차이.
 * [Linux tar 아카이브와 압축](/linux-tar-archive.md) - tar가 테이프 백업용으로 생긴 이유, 묶기(tar)와 압축(gzip·xz)이 나뉜 까닭과 압축하지 않는 경우, zip과의 차이, cvf·xvf 옵션 글자의 뜻.
 * [Linux 터미널·셸과 CLI를 쓰는 이유](/linux-terminal-shell-cli.md) - 터미널(에뮬레이터)과 셸(bash·zsh)의 차이, Linux에서 GUI보다 CLI를 쓰는 이유, 명령의 재사용·자동화 도구, 옵션(cp -r, grep -A·-B) 읽는 법과 touch, 먼저 익힐 기본 명령어.
+* [Linux 명령어와 커널 - 사용자 공간 프로그램과 시스템 콜](/linux-userspace-command-syscall.md) - taskset·sar 같은 명령어가 커널이 아니라 별도 패키지의 사용자 공간 프로그램이라는 점과, 명령어 프로세스가 시스템 콜로 커널에 직접 요청하는 흐름, sar의 뜻.
 
 # Backend
 
