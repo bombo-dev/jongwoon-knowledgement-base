@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-20
+* **Creation**: [Linux 명령어와 커널 - 사용자 공간 프로그램과 시스템 콜](/linux-userspace-command-syscall.md) — "OS는 taskset 명령어를 제공하는데 OS도 하나의 프로그램이어서 명령어를 제공하는 것이지요?" 외 후속 질문 3개(sar의 뜻, 커널에 누가 요청하나, tasklet→taskset 정정).
+
 ## 2026-12-17
 * **Update**: [지식 저장소 작성 지침](/README.md) — 저장소를 GitHub Pages로 보는 뷰어(`viewer/`)와 배포 워크플로우를 더했다. 디렉터리 구조에 `viewer/`를 넣었다.
 
